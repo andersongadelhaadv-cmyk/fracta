@@ -83,6 +83,13 @@ para issue, PR ou o cockpit, nunca para o CLAUDE.md.
 
 Daqui para baixo, só o que é específico deste SaaS.
 
+## Exceção do dono: auto-merge do Dependabot (04/12/2026)
+O `.github/workflows/dependabot-automerge.yml` continua mergeando sozinho as atualizações do Dependabot
+(GitHub Actions, inclusive major, e npm patch/minor), fora do `scripts/pode-mergear.sh` e sem `ok-dono`,
+embora toquem faixa ALTA (`package.json`, lockfile, `.github/`). A proteção são os checks obrigatórios do
+`master` (build-and-test, gitleaks, Dogfood, Deps audit + SBOM, Node 20 smoke). Decisão do dono por cartão;
+mudar isso é tarefa própria.
+
 ## Identidade
 - SaaS: Fracta
 - Função no ecossistema: <preencha em 1 linha>
