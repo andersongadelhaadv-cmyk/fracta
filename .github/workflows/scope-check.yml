@@ -1,8 +1,11 @@
 name: scope-check
 on: [pull_request]
+permissions:
+  contents: read
 jobs:
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
