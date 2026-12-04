@@ -1,0 +1,61 @@
+name: faixa
+# 03/12/2026 (bloco da frota v4). Classifica o PR (BAIXA/MÉDIA/ALTA) pelo scripts/faixa.sh e exige,
+# para MÉDIA e ALTA, a linha "Revisão independente: sem bloqueador" no corpo do PR; para ALTA, também
+# a etiqueta ok-dono (só o dono põe). O classificador vem da BASE do PR quando existe nela (o PR não
+# reclassifica a si mesmo). O agente só mergeia via scripts/pode-mergear.sh, que exige este check verde.
+# Separado do scope-check.yml de propósito: o scope deste repositório tem regras próprias que ficam como estão.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+concurrency:
+  group: faixa-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+jobs:
+  faixa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Classificar e conferir revisão / ok-dono
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          # Classificador e configuração da BASE, se existirem nela; senão os do PR (primeira vez).
+          if git cat-file -e "origin/${BASE_REF}:scripts/faixa.sh" 2>/dev/null; then
+            git worktree add -q /tmp/base "origin/${BASE_REF}"; CLASS_DIR=/tmp/base
+          else
+            echo "Base sem scripts/faixa.sh: usando o classificador deste PR."; CLASS_DIR=.
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files?per_page=100" --jq '.[].filename' > /tmp/arquivos
+          if [ "$(wc -l < /tmp/arquivos)" -ge 100 ]; then echo "FAIXA=ALTA (100+ arquivos)" > /tmp/faixa
+          else (cd "$CLASS_DIR" && bash scripts/faixa.sh - < /tmp/arquivos) > /tmp/faixa; fi
+          cat /tmp/faixa
+          FAIXA=$(sed -n 's/^FAIXA=//p' /tmp/faixa | head -1 | cut -d' ' -f1)
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" > /tmp/pr.json
+          read -r REVISADO OKDONO < <(python3 -c '
+          import json,re; p=json.load(open("/tmp/pr.json"))
+          body=p.get("body") or ""
+          rev=bool(re.search(r"(?im)^\W*Revis[aã]o independente\W*sem bloqueador\b", body))
+          ok=any(l["name"]=="ok-dono" for l in p.get("labels",[]))
+          print(rev, ok)')
+          # Etiqueta informativa faixa:<x> (troca a anterior). Não é a trava; a trava é este check.
+          ALVO="faixa:$(echo "$FAIXA" | tr 'A-Z' 'a-z')"
+          for l in $(python3 -c 'import json; print(" ".join(l["name"] for l in json.load(open("/tmp/pr.json"))["labels"] if l["name"].startswith("faixa:")))'); do
+            [ "$l" = "$ALVO" ] || gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${PR}/labels/${l/:/%3A}" >/dev/null
+          done
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/labels" -f "labels[]=${ALVO}" >/dev/null
+          case "$FAIXA" in
+            BAIXA) echo "BAIXA: basta a CI verde." ;;
+            MEDIA) [ "$REVISADO" = True ] || { echo "::error::Faixa MÉDIA: falta a linha 'Revisão independente: sem bloqueador' no corpo do PR."; exit 1; } ;;
+            ALTA)  [ "$REVISADO" = True ] || { echo "::error::Faixa ALTA: falta a linha 'Revisão independente: sem bloqueador' no corpo do PR."; exit 1; }
+                   [ "$OKDONO" = True ] || { echo "::error::Faixa ALTA: falta a etiqueta ok-dono (só o dono põe)."; exit 1; } ;;
+            *) echo "::error::Não consegui classificar a faixa."; exit 1 ;;
+          esac

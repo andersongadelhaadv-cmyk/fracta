@@ -1,0 +1,46 @@
+# Caminhos do fracta que são faixa ALTA (bloco da frota, §1), além dos genéricos de scripts/faixa.sh.
+# Um glob por linha. Este arquivo está na lista vermelha: o agente só muda com liberação por cartão.
+# Não há pagamento/billing no fracta (as menções a Stripe/Efí são do scanner, que detecta stack alheia).
+
+# API pública do site (fracta.pro): /api/scan dispara fetch a URL de terceiro, e-mail, inscrição,
+# descadastro, monitor (cron com MONITOR_TOKEN), métricas privadas (FRACTA_METRICS_TOKEN), badge
+apps/web/src/app/api/**
+
+# Envio a clientes (e-mail) e consentimento/descadastro
+apps/web/src/lib/mailer.ts
+packages/web-scan/src/alert-email.ts
+packages/web-scan/src/welcome-email.ts
+
+# Abuso e anti-SSRF (o scanner busca URL informada pelo público)
+apps/web/src/lib/rate-limit.ts
+apps/web/src/lib/client-ip.ts
+packages/web-scan/src/ssrf-guard.ts
+packages/web-scan/src/safe-fetch.ts
+packages/web-scan/src/rate-limiter.ts
+packages/web-scan/src/bot-challenge.ts
+packages/core/src/target-validation.ts
+packages/core/src/http-client.ts
+packages/core/src/exec.ts
+packages/verify/src/ssrf.ts
+packages/mcp-server/src/target-resolver.ts
+
+# Motor de nota (grade A–F que o site e o monitor publicam)
+packages/web-scan/src/grader.ts
+packages/web-scan/src/diff.ts
+
+# Dados guardados e expurgo (scans, e-mails; DELETE por retenção)
+apps/web/src/lib/scan-store.ts
+packages/web-scan/src/scan-store.ts
+packages/store/**
+
+# Crons e monitores (monitor de sites, fleet-monitor e o baseline com catraca)
+packages/web-scan/src/monitor.ts
+packages/fleet-monitor/**
+fleet-baseline.json
+
+# IA (recebe achados do scan)
+packages/llm/**
+
+# Operação e deploy do site (nginx e compose da VPS)
+apps/web/deploy/**
+apps/web/next.config.mjs

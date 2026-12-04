@@ -11,7 +11,6 @@ fracta-reports/
 coverage/
 .DS_Store
 *.log
-.claude/
 diagnostico-lgpd/
 
 # artefatos de teste local
@@ -28,3 +27,5 @@ packages/fleet-monitor/dist/
 .claude/run/
 .claude/settings.local.json
 .claude/zona-verde
+# protocolo.env é config do Protocolo, não segredo (o padrão *.env acima o ignoraria)
+!.claude/protocolo.env
