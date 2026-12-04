@@ -29,3 +29,4 @@ packages/fleet-monitor/dist/
 .claude/zona-verde
 # protocolo.env é config do Protocolo, não segredo (o padrão *.env acima o ignoraria)
 !.claude/protocolo.env
+.claude/napkin.md

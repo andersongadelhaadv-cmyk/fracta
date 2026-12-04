@@ -44,3 +44,8 @@ packages/llm/**
 # Operação e deploy do site (nginx e compose da VPS)
 apps/web/deploy/**
 apps/web/next.config.mjs
+
+# Pontos que ligam ou desligam a proteção anti-SSRF do /api/scan (revisão independente, 04/12/2026)
+packages/web-scan/src/passive-scanner.ts
+packages/verify/src/verifier.ts
+packages/verify/src/csp-coverage-verifier.ts
