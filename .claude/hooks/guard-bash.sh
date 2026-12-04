@@ -61,6 +61,8 @@ fi
 if echo "$CMD" | grep -Eq '\bgit push\b'; then
   echo "$CMD" | grep -Eq 'git push\b[^|;&]*(\s|:|\+|refs/heads/)(main|master|dev|develop)(\s|$|;|&|\|)' \
     && block push "push direto em main/master/dev/develop. Trabalhe numa branch e abra PR."
+  echo "$CMD" | grep -Eq 'git push\b([^|;&]*[[:space:]])?vps([[:space:]]|$|;|&|\|)' \
+    && block push "o remoto vps está aposentado: deploy é merge → Actions → GHCR → VPS."
   case "$(git -C "$(repo_root)" branch --show-current 2>/dev/null)" in main|master|dev|develop)
     block push "a branch atual é principal. Crie uma branch (git switch -c <nome>) antes de dar push." ;;
   esac
