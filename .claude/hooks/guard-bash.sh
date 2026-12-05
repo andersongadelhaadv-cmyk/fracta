@@ -57,6 +57,14 @@ if [ -n "$PRS" ]; then
   log_block "merge-liberado: PR #$PRS"   # auditoria, não bloqueio
 fi
 
+# 0.9) Push com opções antes do subcomando (git -C <dir> push, git -c k=v push, git --git-dir=... push, "git  push"):
+#      as regras de push abaixo procuram "git push" literal e olham a branch desta pasta, então esse formato
+#      escaparia delas. Push só como "git push", de dentro da pasta do repositório.
+printf '%s\n' "$CMD" | grep -Eq '\bgit([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)+[[:space:]]+push\b|\bgit([[:space:]]{2,}|[[:space:]]*	[[:space:]]*)push\b' \
+  && block push "push com opções antes do subcomando (git -C, -c, --git-dir...) ou com espaço extra não passa: entre na pasta (cd) e use git push."
+printf '%s\n' "$CMD" | grep -Eq '\bGIT_(DIR|WORK_TREE|INDEX_FILE)=' && printf '%s\n' "$CMD" | grep -Eq '\bgit\b[^|;&]*\bpush\b' \
+  && block push "push com GIT_DIR/GIT_WORK_TREE não passa: entre na pasta (cd) e use git push."
+
 # 1) Push em branch principal
 if echo "$CMD" | grep -Eq '\bgit push\b'; then
   echo "$CMD" | grep -Eq 'git push\b[^|;&]*(\s|:|\+|refs/heads/)(main|master|dev|develop)(\s|$|;|&|\|)' \
