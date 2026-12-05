@@ -60,7 +60,18 @@ PY
 
 gh api "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename' > "$TMP/files" 2>/dev/null || nao "não consegui ler os arquivos do PR."
 [ "$(wc -l < "$TMP/files")" -ge 100 ] && nao "PR com 100+ arquivos: classifique à mão e peça o merge ao dono."
-FAIXA=$(bash scripts/faixa.sh - < "$TMP/files" | sed -n 's/^FAIXA=//p')
+# Classifica com o faixa.sh e o .claude/faixa-alta da BASE (como o faixa.yml): o PR não reclassifica a si
+# mesmo, e uma cópia local antiga não rebaixa a faixa.
+git fetch -q origin "$BASE" 2>/dev/null || nao "não consegui buscar origin/$BASE."
+git worktree add -q --detach "$TMP/base" "origin/$BASE" 2>/dev/null || nao "não consegui montar a base para classificar."
+trap 'git worktree remove --force "$TMP/base" 2>/dev/null; rm -rf "$TMP"; git worktree prune' EXIT
+if [ -f "$TMP/base/scripts/faixa.sh" ]; then
+  FAIXA=$(cd "$TMP/base" && bash scripts/faixa.sh - < "$TMP/files" | sed -n 's/^FAIXA=//p')
+else
+  FAIXA=$(bash scripts/faixa.sh - < "$TMP/files" | sed -n 's/^FAIXA=//p')
+fi
+# A etiqueta faixa:alta, que a CI põe com o classificador da base, também sobe a faixa.
+python3 -c 'import json,sys; sys.exit(0 if any(l["name"]=="faixa:alta" for l in json.load(open(sys.argv[1])).get("labels",[])) else 1)' "$TMP/pr.json" && FAIXA=ALTA
 read -r REVISADO OKDONO < <(python3 -c '
 import json,re,sys; p=json.load(open(sys.argv[1]))
 body=p.get("body") or ""
