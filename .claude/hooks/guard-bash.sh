@@ -50,7 +50,18 @@ if [ -n "$PRS" ]; then
   [ -n "$ALVO" ] && [ "$ALVO" = "$ESTE" ] || block merge "o merge tem de ser do repositório desta pasta ($ESTE), em repos/<dono>/<repo>/pulls/<N>/merge."
   echo "$CMD" | grep -Eq '(;|&&|\|\||\||`|\$\(|git push)' || [ "$(printf '%s' "$CMD" | wc -l)" -gt 0 ] \
     && block merge "o merge vai num comando sozinho (sem ;, &&, |, push ou várias linhas)."
-  OUT=$(cd "$(repo_root)" && bash scripts/pode-mergear.sh "$PRS" 2>&1) || block merge "$OUT"
+  # o portão que vale é o da BASE do PR, não o da pasta local: um PR que altere o próprio pode-mergear.sh
+  # não se aprova com a versão dele.
+  BASE_PR=$(gh api "repos/${ALVO}/pulls/${PRS}" --jq .base.ref 2>/dev/null)
+  # Só branch principal: uma base qualquer traria um portão que o próprio agente escreveu, e o PR pode
+  # ter a base trocada para main entre esta checagem e o merge.
+  case "$BASE_PR" in main|master|develop) ;; *) block merge "a base do PR #${PRS} é '${BASE_PR}', não main/master/develop.";; esac
+  git -C "$(repo_root)" fetch -q origin "$BASE_PR" 2>/dev/null || block merge "não consegui buscar origin/${BASE_PR}."
+  PORTAO=$(mktemp)
+  git -C "$(repo_root)" show "origin/${BASE_PR}:scripts/pode-mergear.sh" > "$PORTAO" 2>/dev/null \
+    || { rm -f "$PORTAO"; block merge "a base ${BASE_PR} não tem scripts/pode-mergear.sh."; }
+  OUT=$(cd "$(repo_root)" && bash "$PORTAO" "$PRS" 2>&1); RC=$?; rm -f "$PORTAO"
+  [ $RC -eq 0 ] || block merge "$OUT"
   SHA_OK=$(echo "$OUT" | grep -oE 'commit [0-9a-f]{40}' | cut -d' ' -f2)
   echo "$CMD" | grep -Eq "(-f|-F|--field|--raw-field)[ =]sha=${SHA_OK}\b" \
     || block merge "aprovado só o commit ${SHA_OK}. Inclua -f sha=${SHA_OK} no comando de merge (se o PR mudou depois, o GitHub recusa)."
@@ -60,7 +71,7 @@ fi
 # 0.9) Push com opções antes do subcomando (git -C <dir> push, git -c k=v push, git --git-dir=... push, "git  push"):
 #      as regras de push abaixo procuram "git push" literal e olham a branch desta pasta, então esse formato
 #      escaparia delas. Push só como "git push", de dentro da pasta do repositório.
-printf '%s\n' "$CMD" | grep -Eq '\bgit([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)+[[:space:]]+push\b|\bgit([[:space:]]{2,}|[[:space:]]*	[[:space:]]*)push\b' \
+printf '%s\n' "$CMD" | grep -Eq '\bgit([[:space:]]+-[^[:space:]]+([[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^-[:space:]][^[:space:]]*))?)+[[:space:]]+push\b|\bgit([[:space:]]{2,}|[[:space:]]*	[[:space:]]*)push\b' \
   && block push "push com opções antes do subcomando (git -C, -c, --git-dir...) ou com espaço extra não passa: entre na pasta (cd) e use git push."
 printf '%s\n' "$CMD" | grep -Eq '\bGIT_(DIR|WORK_TREE|INDEX_FILE)=' && printf '%s\n' "$CMD" | grep -Eq '\bgit\b[^|;&]*\bpush\b' \
   && block push "push com GIT_DIR/GIT_WORK_TREE não passa: entre na pasta (cd) e use git push."
