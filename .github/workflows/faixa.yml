@@ -2,7 +2,7 @@ name: faixa
 # 03/12/2026 (bloco da frota v4). Classifica o PR (BAIXA/MÉDIA/ALTA) pelo scripts/faixa.sh e exige,
 # para MÉDIA e ALTA, a linha "Revisão independente: sem bloqueador" no corpo do PR; para ALTA, também
 # a etiqueta ok-dono (só o dono põe). O classificador vem da BASE do PR quando existe nela (o PR não
-# reclassifica a si mesmo). O agente só mergeia via scripts/pode-mergear.sh, que exige este check verde.
+# reclassifica a si mesmo). O agente só mergeia via scripts/pode-mergear.sh, que exige este check verde e confere sozinho o ok-dono.
 # Separado do scope-check.yml de propósito: o scope deste repositório tem regras próprias que ficam como estão.
 on:
   pull_request:
@@ -46,7 +46,7 @@ jobs:
           rev=bool(re.search(r"(?im)^\W*Revis[aã]o independente\W*sem bloqueador\b", body))
           ok=any(l["name"]=="ok-dono" for l in p.get("labels",[]))
           print(rev, ok)')
-          # Etiqueta informativa faixa:<x> (troca a anterior). Não é a trava; a trava é este check.
+          # Etiqueta informativa faixa:<x> (troca a anterior). Não é a trava; o pode-mergear.sh também a lê.
           ALVO="faixa:$(echo "$FAIXA" | tr 'A-Z' 'a-z')"
           for l in $(python3 -c 'import json; print(" ".join(l["name"] for l in json.load(open("/tmp/pr.json"))["labels"] if l["name"].startswith("faixa:")))'); do
             [ "$l" = "$ALVO" ] || gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${PR}/labels/${l/:/%3A}" >/dev/null
@@ -56,6 +56,8 @@ jobs:
             BAIXA) echo "BAIXA: basta a CI verde." ;;
             MEDIA) [ "$REVISADO" = True ] || { echo "::error::Faixa MÉDIA: falta a linha 'Revisão independente: sem bloqueador' no corpo do PR."; exit 1; } ;;
             ALTA)  [ "$REVISADO" = True ] || { echo "::error::Faixa ALTA: falta a linha 'Revisão independente: sem bloqueador' no corpo do PR."; exit 1; }
-                   [ "$OKDONO" = True ] || { echo "::error::Faixa ALTA: falta a etiqueta ok-dono (só o dono põe)."; exit 1; } ;;
+                   # Sem ok-dono o check passa com aviso: todo PR ALTA nasce sem a etiqueta (ela só vale posta depois
+                   # da CI começar), e falhar aqui só gerava e-mail. A trava do merge é o scripts/pode-mergear.sh.
+                   [ "$OKDONO" = True ] || echo "::notice::Faixa ALTA: aguardando a etiqueta ok-dono (o OK do dono, no PR ou por cartão)." ;;
             *) echo "::error::Não consegui classificar a faixa."; exit 1 ;;
           esac
