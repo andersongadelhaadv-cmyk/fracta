@@ -281,6 +281,19 @@ describe('revogação em outra aba', () => {
 })
 
 describe('campos de página por rota', () => {
+  it('o endereço limpo e o desligamento do page_view automático vêm ANTES do js', () => {
+    const b = fakeBrowser()
+    b.w.document.referrer = 'https://fracta.pro/r/idanterior999?token=segredo'
+    grantConsent(b.w, '/blog', '?utm_source=x&token=segredo')
+    const entries = (b.w.dataLayer ?? []).map(e => Array.from(e as ArrayLike<unknown>))
+    const antesDoJs = entries.slice(0, entries.findIndex(a => a[0] === 'js')).filter(a => a[0] === 'set')
+    const campos = Object.assign({}, ...antesDoJs.map(a => a[1])) as Record<string, unknown>
+    expect(campos.page_location).toBe('https://fracta.pro/blog?utm_source=x')
+    expect(campos.page_referrer).toBe('https://fracta.pro/r/[id]')
+    expect(campos.page_title).toBe('Fracta')
+    expect(campos.send_page_view).toBe(false)
+  })
+
   it('page_location não fica fixo no config: vai por `set` a cada rota', () => {
     const b = fakeBrowser()
     grantConsent(b.w, '/')

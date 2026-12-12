@@ -76,7 +76,7 @@ export function saveConsent(w: BrowserLike, analytics: boolean): void {
 
 /**
  * Carrega o gtag.js UMA vez. Só deve ser chamada com consentimento dado.
- * `page` (higienizado) é fixado ANTES do `config`, para nenhum hit sair com a URL crua.
+ * `page` (higienizado) é fixado ANTES do `js`, para nenhum hit sair com a URL crua.
  */
 export function loadGa4(w: BrowserLike, page?: Record<string, string>): boolean {
   if (!GA4_ENABLED || w[LOADED_FLAG]) return false
@@ -93,8 +93,12 @@ export function loadGa4(w: BrowserLike, page?: Record<string, string>): boolean 
     ad_user_data: 'denied',
     ad_personalization: 'denied',
   })
-  w.gtag('js', new Date())
+  // Antes do js, não só do config: ao processar o js o gtag.js já manda um page_view sozinho, com
+  // document.location e document.referrer crus (medido em 12/12/2026 com o script real). O
+  // send_page_view do config chega tarde para esse envio.
   if (page) w.gtag('set', page)
+  w.gtag('set', { send_page_view: false })
+  w.gtag('js', new Date())
   w.gtag('config', GA4_ID, {
     send_page_view: false,
     allow_google_signals: false,
