@@ -5,7 +5,9 @@ import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { GA4_ENABLED, isTrackedPath } from '@/lib/ga4'
 import {
+  CONSENT_KEY,
   OPEN_CONSENT_EVENT,
+  onExternalConsentChange,
   grantConsent,
   readConsent,
   revokeConsent,
@@ -17,11 +19,18 @@ const browser = () => window as unknown as BrowserLike
 
 const choiceListeners = new Set<() => void>()
 function subscribeChoice(cb: () => void) {
+  // Escolha feita em outra aba: se lá recusaram, esta aba desliga o GA4 que já tinha
+  // carregado (senão seguiria enviando e regravando o _ga) e só então re-renderiza.
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== null && e.key !== CONSENT_KEY) return
+    onExternalConsentChange(browser())
+    cb()
+  }
   choiceListeners.add(cb)
-  window.addEventListener('storage', cb) // escolha feita em outra aba
+  window.addEventListener('storage', onStorage)
   return () => {
     choiceListeners.delete(cb)
-    window.removeEventListener('storage', cb)
+    window.removeEventListener('storage', onStorage)
   }
 }
 const notifyChoice = () => choiceListeners.forEach(cb => cb())

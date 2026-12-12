@@ -192,6 +192,25 @@ export function clearGaCookies(w: BrowserLike): string[] {
 /** "Recusar" depois de ter aceitado: grava a recusa, desliga o envio e apaga os cookies. */
 export function revokeConsent(w: BrowserLike): string[] {
   saveConsent(w, false)
+  return stopGa4(w)
+}
+
+/**
+ * Recusa feita em OUTRA aba (evento `storage`). Sem isto, a aba que já tinha carregado
+ * o gtag seguia enviando eventos e regravando o `_ga` que a outra aba acabou de apagar.
+ *
+ * Não regrava a escolha no localStorage (só desliga esta aba): regravar dispararia
+ * `storage` de volta nas outras abas, num pingue-pongue sem fim.
+ */
+export function onExternalConsentChange(w: BrowserLike): boolean {
+  if (readConsent(w) !== 'denied') return false
+  if (!w[LOADED_FLAG] || w[`ga-disable-${GA4_ID}`] === true) return false
+  stopGa4(w)
+  return true
+}
+
+/** Desliga o GA4 nesta página: consent denied, opt-out oficial e remoção dos cookies. */
+function stopGa4(w: BrowserLike): string[] {
   if (w.gtag) {
     w.gtag('consent', 'update', {
       analytics_storage: 'denied',

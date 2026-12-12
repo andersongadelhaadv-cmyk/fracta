@@ -73,14 +73,16 @@ export function sanitizeTitle(pathname: string, title: string): string {
 }
 
 /**
- * Origem da visita. Se vier do próprio site, passa pelo mesmo filtro de caminho
- * (senão um `/r/<id>` anterior vazaria como referrer). De fora, fica só a origem.
+ * Origem da visita. Se vier do próprio site e de rota pública, passa pelo mesmo filtro
+ * de caminho (senão um `/r/<id>` anterior vazaria como referrer). Senão, só a origem.
  */
 export function sanitizeReferrer(siteOrigin: string, referrer: string): string {
   if (!referrer) return ''
   try {
     const u = new URL(referrer)
-    if (u.origin === siteOrigin) return `${u.origin}${sanitizePath(u.pathname)}`
+    // Só origem + caminho público higienizado; sem query nem fragmento. Caminho interno
+    // fora da lista pública (ex.: área logada futura) vira só a origem.
+    if (u.origin === siteOrigin && isTrackedPath(u.pathname)) return `${u.origin}${sanitizePath(u.pathname)}`
     return `${u.origin}/`
   } catch {
     return ''

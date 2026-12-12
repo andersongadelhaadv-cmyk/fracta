@@ -13,6 +13,8 @@ import {
 } from '../consent'
 import { GA4_ID, GA4_SCRIPT_URL, isTrackedPath } from '../ga4'
 import { buildCsp } from '../csp'
+import { onExternalConsentChange } from '../consent'
+import { sanitizeReferrer } from '../ga4'
 
 /**
  * Navegador falso, sem DOM: localStorage em memória, <head> que registra os scripts
@@ -228,5 +230,75 @@ describe('CSP com GA4', () => {
     expect(directive('img-src')).toBe(`img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com`)
     expect(csp).not.toMatch(/\*\.google\.com|doubleclick|unsafe-eval/)
     expect(directive('default-src')).toBe(`default-src 'self'`)
+  })
+})
+
+describe('revogação em outra aba', () => {
+  /** Duas abas do mesmo site: localStorage e cookies compartilhados, window separado. */
+  function duasAbas() {
+    const a = fakeBrowser('www.fracta.pro')
+    const b = fakeBrowser('www.fracta.pro')
+    b.w.localStorage = a.w.localStorage
+    return { a, b }
+  }
+
+  it('a aba que já carregou o GA desliga o envio e apaga os cookies quando outra aba recusa', () => {
+    const { a, b } = duasAbas()
+    grantConsent(a.w, '/')
+    a.plant('_ga', 'fracta.pro')
+    // Aba B recusa: grava 'denied' no localStorage compartilhado.
+    revokeConsent(b.w)
+    expect(readConsent(a.w)).toBe('denied')
+    // Evento `storage` chega na aba A.
+    expect(onExternalConsentChange(a.w)).toBe(true)
+    expect(a.w[`ga-disable-${GA4_ID}`]).toBe(true)
+    expect(a.jarNames()).not.toContain('_ga')
+    const entries = (a.w.dataLayer ?? []).map(e => Array.from(e as ArrayLike<unknown>))
+    expect(entries.at(-1)).toEqual(['consent', 'update', expect.objectContaining({ analytics_storage: 'denied' })])
+    // E a troca de rota seguinte na aba A não envia mais nada.
+    const antes = a.events().length
+    syncAnalytics(a.w, '/blog')
+    expect(a.events().length).toBe(antes)
+  })
+
+  it('não regrava o localStorage (evita pingue-pongue de `storage` entre abas) e não repete se já desligou', () => {
+    const { a, b } = duasAbas()
+    grantConsent(a.w, '/')
+    revokeConsent(b.w)
+    const gravado = a.store.get(CONSENT_KEY)
+    expect(onExternalConsentChange(a.w)).toBe(true)
+    expect(onExternalConsentChange(a.w)).toBe(false)
+    expect(a.store.get(CONSENT_KEY)).toBe(gravado)
+  })
+
+  it('aba que nunca carregou o GA: nada a fazer, nada carrega', () => {
+    const { a, b } = duasAbas()
+    revokeConsent(b.w)
+    expect(onExternalConsentChange(a.w)).toBe(false)
+    expect(a.gaScripts()).toHaveLength(0)
+    expect(a.w.dataLayer).toBeUndefined()
+  })
+})
+
+describe('campos de página por rota', () => {
+  it('page_location não fica fixo no config: vai por `set` a cada rota', () => {
+    const b = fakeBrowser()
+    grantConsent(b.w, '/')
+    syncAnalytics(b.w, '/mcp')
+    const entries = (b.w.dataLayer ?? []).map(e => Array.from(e as ArrayLike<unknown>))
+    const config = entries.find(a => a[0] === 'config')?.[2] as Record<string, unknown>
+    expect(config).not.toHaveProperty('page_location')
+    expect(config).not.toHaveProperty('page_title')
+    const sets = entries.filter(a => a[0] === 'set').map(a => (a[1] as { page_location: string }).page_location)
+    expect(sets).toContain('https://fracta.pro/mcp')
+  })
+
+  it('page_referrer: só origem + caminho público; sem query, sem rota fora da lista', () => {
+    const o = 'https://fracta.pro'
+    expect(sanitizeReferrer(o, 'https://fracta.pro/blog?email=a@b.c#x')).toBe('https://fracta.pro/blog')
+    expect(sanitizeReferrer(o, 'https://fracta.pro/r/segredo123')).toBe('https://fracta.pro/r/[id]')
+    expect(sanitizeReferrer(o, 'https://fracta.pro/painel/conta?token=abc')).toBe('https://fracta.pro/')
+    expect(sanitizeReferrer(o, 'https://outro.site/caminho?q=1')).toBe('https://outro.site/')
+    expect(sanitizeReferrer(o, 'lixo')).toBe('')
   })
 })
