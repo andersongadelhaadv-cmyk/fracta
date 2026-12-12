@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter, JetBrains_Mono, Chakra_Petch } from 'next/font/google'
 import { JsonLd } from '@/components/JsonLd'
+import { CookieConsent } from '@/components/CookieConsent'
 import './globals.css'
 
 const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
@@ -55,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <JsonLd />
         {children}
+        <CookieConsent />
       </body>
     </html>
   )

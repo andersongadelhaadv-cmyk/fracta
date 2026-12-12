@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { buildCsp } from '@/lib/csp'
 
 /**
  * Content-Security-Policy com NONCE por request (padrão Next.js app router).
@@ -16,19 +17,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 export function middleware(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
 
-  const csp = [
-    `default-src 'self'`,
-    `script-src 'self' 'nonce-${nonce}'`,
-    `style-src 'self' 'unsafe-inline'`,
-    `img-src 'self' data:`,
-    `font-src 'self' data:`,
-    `connect-src 'self'`,
-    `object-src 'none'`,
-    `base-uri 'self'`,
-    `form-action 'self'`,
-    `frame-ancestors 'self'`,
-    `upgrade-insecure-requests`,
-  ].join('; ')
+  // Diretivas em lib/csp.ts (testadas). Única mudança desde a versão inline: as origens
+  // de ENVIO do GA4 em connect-src/img-src; script-src segue só 'self' + nonce.
+  const csp = buildCsp(nonce)
 
   // Setar o CSP no header do REQUEST é o que faz o Next propagar o nonce aos seus
   // próprios <script> (hidratação/chunks). O mesmo nonce vai no header da RESPOSTA
