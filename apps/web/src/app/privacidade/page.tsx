@@ -30,11 +30,11 @@ export default function Privacidade() {
       <article className="mx-auto max-w-3xl px-5 py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-text">Política de Privacidade</h1>
         <p className="mt-3 text-sm text-faint">
-          Em conformidade com a LGPD (Lei 13.709/2018). Última atualização: junho de 2026.
+          Em conformidade com a LGPD (Lei 13.709/2018). Última atualização: dezembro de 2026.
         </p>
         <p className="mt-6 text-sm leading-relaxed text-muted">
           O Fracta é operado pela <span className="text-text">PreviusIA</span>. Aqui explicamos, de forma direta e honesta,
-          quais dados tratamos e por quê. Resumo: pouquíssimos — não há login, não há cookies de rastreamento, não vendemos nada.
+          quais dados tratamos e por quê. Resumo: pouquíssimos — não há login, cookies de análise só com o seu consentimento, não vendemos nada.
         </p>
 
         <Section title="O que coletamos">
@@ -43,7 +43,13 @@ export default function Privacidade() {
             <li><span className="text-text">E-mail</span> — apenas se você optar pela lista de espera de monitoramento contínuo. É opcional.</li>
             <li><span className="text-text">Endereço IP</span> — usado em memória só para limitar abuso (rate-limit). Não é associado ao seu scan nem persistido junto com ele.</li>
           </ul>
-          <p>Não usamos cookies de rastreamento, pixels ou analytics de terceiros. Não há cadastro nem perfilamento.</p>
+          <p>Não há cadastro nem perfilamento, e não usamos pixels de publicidade.</p>
+        </Section>
+
+        <Section title="Cookies e Google Analytics">
+          <p>Só se você clicar em <span className="text-text">Aceitar</span> no aviso de cookies usamos o <span className="text-text">Google Analytics 4</span> para contar visitas e saber quais páginas são úteis. Antes da sua escolha, ou se você recusar, o site não carrega o Google Analytics e não envia nada ao Google.</p>
+          <p>Com o aceite, o Google Analytics grava os cookies <span className="text-text">_ga</span> e <span className="text-text">_ga_*</span> (validade de até 2 anos) e recebe dados de navegação: páginas visitadas, origem da visita, tipo de navegador e dispositivo e localização aproximada. Recursos de publicidade e o Google Signals ficam desligados. Nas páginas de relatório compartilhável, não enviamos o identificador do relatório nem o site analisado.</p>
+          <p>Base legal: consentimento (LGPD art. 7º, I). Você pode mudar de ideia a qualquer momento em <span className="text-text">Preferências de cookies</span>, no rodapé; ao recusar, apagamos os cookies do Google Analytics do seu navegador.</p>
         </Section>
 
         <Section title="Para que usamos">
@@ -64,17 +70,19 @@ export default function Privacidade() {
             <li><span className="text-text">Cloudflare</span> — CDN/proxy e terminação TLS; todo tráfego passa pela borda da Cloudflare antes de chegar aos nossos servidores.</li>
             <li><span className="text-text">GitHub / Microsoft (GHCR)</span> — integração contínua (CI) e registro de imagem de contêiner.</li>
             <li><span className="text-text">Provedor de hospedagem (VPS)</span> — infraestrutura onde os dados são armazenados e o serviço é executado.</li>
+            <li><span className="text-text">Google (Google Analytics 4)</span> — medição de audiência, somente para quem aceitou os cookies de análise.</li>
           </ul>
         </Section>
 
         <Section title="Transferência internacional">
-          <p>O fracta.pro opera atrás do <span className="text-text">Cloudflare</span> (CDN/proxy com infraestrutura nos EUA e globalmente) e utiliza <span className="text-text">GitHub / Microsoft (GHCR)</span> para integração contínua e registro de imagem. O endereço IP do visitante trafega pela borda da Cloudflare antes de chegar aos nossos servidores.</p>
+          <p>O fracta.pro opera atrás do <span className="text-text">Cloudflare</span> (CDN/proxy com infraestrutura nos EUA e globalmente) e utiliza <span className="text-text">GitHub / Microsoft (GHCR)</span> para integração contínua e registro de imagem. O endereço IP do visitante trafega pela borda da Cloudflare antes de chegar aos nossos servidores. Para quem aceitou os cookies de análise, os dados de navegação também são enviados ao Google (Google Analytics), com servidores nos EUA.</p>
           <p>Esses fluxos configuram transferência internacional de dados. A hipótese legal aplicável é o <span className="text-text">art. 33 da LGPD</span>, com base em <span className="text-text">cláusulas-padrão contratuais (EU SCCs)</span> — já incorporadas automaticamente nos DPAs públicos da Cloudflare e do GitHub/Microsoft, ambos certificados com ISO 27001 e SOC 2.</p>
         </Section>
 
         <Section title="Retenção">
           <p>Relatórios de scan são mantidos por aproximadamente 90 dias e depois removidos automaticamente.</p>
           <p>E-mails da lista de espera são mantidos até o lançamento do monitoramento contínuo ou até pedido de remoção pelo titular, o que ocorrer primeiro. Realizamos revisão e expurgo anual de endereços inativos.</p>
+          <p>Dados do Google Analytics ficam no Google pelo prazo de retenção configurado na propriedade; os cookies no seu navegador duram até 2 anos ou até você recusar nas Preferências de cookies.</p>
         </Section>
 
         <Section title="Seus direitos (LGPD art. 18)">

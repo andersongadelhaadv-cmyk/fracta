@@ -1,0 +1,144 @@
+'use client'
+
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { usePathname } from 'next/navigation'
+import Link from 'next/link'
+import { GA4_ENABLED, isTrackedPath } from '@/lib/ga4'
+import {
+  CONSENT_KEY,
+  OPEN_CONSENT_EVENT,
+  onExternalConsentChange,
+  grantConsent,
+  readConsent,
+  revokeConsent,
+  syncAnalytics,
+  type BrowserLike,
+} from '@/lib/consent'
+
+const browser = () => window as unknown as BrowserLike
+
+const choiceListeners = new Set<() => void>()
+function subscribeChoice(cb: () => void) {
+  // Escolha feita em outra aba: se lá recusaram, esta aba desliga o GA4 que já tinha
+  // carregado (senão seguiria enviando e regravando o _ga) e só então re-renderiza.
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== null && e.key !== CONSENT_KEY) return
+    onExternalConsentChange(browser())
+    cb()
+  }
+  choiceListeners.add(cb)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    choiceListeners.delete(cb)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+const notifyChoice = () => choiceListeners.forEach(cb => cb())
+const readChoice = () => readConsent(browser()) ?? 'nenhuma'
+
+/** Mesmo estilo para Aceitar e Recusar: nenhuma opção é "a certa" visualmente. */
+const BTN =
+  'rounded-md border border-border bg-surface-2 px-4 py-2 font-mono text-xs text-text hover:border-accent hover:text-accent'
+
+/**
+ * Aviso de cookies de análise (GA4). Só aparece nas rotas públicas medidas
+ * (lista de permissão em `lib/ga4.ts`). O gtag.js só é baixado DEPOIS do aceite.
+ */
+export function CookieConsent() {
+  const pathname = usePathname()
+  // A escolha gravada (localStorage) lida como "loja externa": no servidor é 'ssr'
+  // (o aviso não vai no HTML), no navegador é a escolha real ou 'nenhuma'.
+  const choice = useSyncExternalStore(subscribeChoice, readChoice, () => 'ssr')
+  const [reopened, setReopened] = useState(false)
+  const [custom, setCustom] = useState(false)
+  const [analytics, setAnalytics] = useState(false) // caixa de análise começa DESMARCADA
+
+  // Montagem e cada troca de rota: sem aceite, não faz nada.
+  useEffect(() => {
+    if (!GA4_ENABLED || !isTrackedPath(pathname)) return
+    syncAnalytics(browser(), pathname, window.location.search)
+  }, [pathname])
+
+  // Link "Preferências de cookies" reabre o aviso mostrando a escolha atual.
+  useEffect(() => {
+    const reopen = () => {
+      setAnalytics(readConsent(browser()) === 'granted')
+      setCustom(true)
+      setReopened(true)
+    }
+    window.addEventListener(OPEN_CONSENT_EVENT, reopen)
+    return () => window.removeEventListener(OPEN_CONSENT_EVENT, reopen)
+  }, [])
+
+  const decide = useCallback(
+    (accept: boolean) => {
+      const w = browser()
+      if (accept) grantConsent(w, pathname, window.location.search)
+      else revokeConsent(w)
+      notifyChoice()
+      setReopened(false)
+      setCustom(false)
+    },
+    [pathname],
+  )
+
+  const open = reopened || choice === 'nenhuma'
+  if (!GA4_ENABLED || !open || !isTrackedPath(pathname)) return null
+
+  return (
+    <div
+      role="dialog"
+      aria-live="polite"
+      aria-label="Preferências de cookies"
+      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-2xl rounded-lg border border-border bg-surface p-4 shadow-lg sm:inset-x-5"
+    >
+      <p className="text-sm leading-relaxed text-muted">
+        Usamos o <span className="text-text">Google Analytics</span> só se você permitir, para contar visitas e
+        entender quais páginas ajudam. Nada é enviado ao Google antes da sua escolha.{' '}
+        <Link href="/privacidade" className="text-accent hover:underline">Política de Privacidade</Link>
+      </p>
+
+      {custom && (
+        <label className="mt-3 flex items-center gap-2 text-sm text-text">
+          <input
+            type="checkbox"
+            checked={analytics}
+            onChange={e => setAnalytics(e.target.checked)}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+          Cookies de análise (Google Analytics)
+        </label>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" className={BTN} onClick={() => decide(false)}>Recusar</button>
+        <button type="button" className={BTN} onClick={() => decide(true)}>Aceitar</button>
+        {custom ? (
+          <button type="button" className={BTN} onClick={() => decide(analytics)}>Salvar escolha</button>
+        ) : (
+          <button
+            type="button"
+            className="font-mono text-xs text-muted underline hover:text-accent"
+            onClick={() => setCustom(true)}
+          >
+            Escolher
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Link do rodapé para rever a escolha a qualquer momento. */
+export function CookiePreferencesLink({ className }: { className?: string }) {
+  if (!GA4_ENABLED) return null
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={() => window.dispatchEvent(new Event(OPEN_CONSENT_EVENT))}
+    >
+      Preferências de cookies
+    </button>
+  )
+}

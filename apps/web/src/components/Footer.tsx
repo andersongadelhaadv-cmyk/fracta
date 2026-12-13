@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Wordmark } from './Wordmark'
+import { CookiePreferencesLink } from './CookieConsent'
 import { REPO_URL, ZAP_API_URL, PREVIUSIA_URL } from '@/lib/config'
 
 const ext = { target: '_blank', rel: 'noopener noreferrer' } as const
@@ -56,6 +57,7 @@ export function Footer() {
           <p className="font-mono text-xs text-faint">© 2026 PreviusIA · detecção determinística · sem cadastro</p>
           <div className="flex flex-wrap items-center gap-5 font-mono text-xs">
             <Link href="/privacidade" className="text-muted hover:text-accent">Política de Privacidade</Link>
+            <CookiePreferencesLink className="text-muted hover:text-accent" />
             <span className="text-faint">feito no Brasil</span>
           </div>
         </div>
