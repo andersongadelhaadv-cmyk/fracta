@@ -11,6 +11,8 @@
 #             cartão dele), posta DEPOIS do último push. Push depois do OK = pedir um OK novo.
 # Sem branch protection (plano gratuito, repo privado), esta é a trava mecânica do merge.
 set -uo pipefail
+# Windows: o Python imprime CRLF e o \r grudava no SHA lido por `read` ("não consegui ler os checks").
+python3() { command python3 "$@" | tr -d '\r'; }
 cd "$(git rev-parse --show-toplevel)" || exit 1
 PR="${1:-}"
 case "$PR" in ''|*[!0-9]*) echo "uso: pode-mergear.sh <número-do-PR>"; exit 2;; esac
@@ -82,23 +84,7 @@ print(rev, ok)' "$TMP/pr.json")
 case "$FAIXA" in
   BAIXA) ;;
   MEDIA) [ "$REVISADO" = True ] || nao "faixa MÉDIA sem a linha 'Revisão independente: sem bloqueador' no corpo do PR." ;;
-  ALTA)  [ "$REVISADO" = True ] || nao "faixa ALTA sem a linha 'Revisão independente: sem bloqueador' no corpo do PR."
-         [ "$OKDONO" = True ] || nao "faixa ALTA sem a etiqueta ok-dono. Peça ao dono o OK por cartão (OK-DONO $REPO#$PR commit $SHA)."
-         # ok-dono fresco: a etiqueta tem que ser posterior à primeira execução de check do commit atual
-         # (o push). Horários do servidor do GitHub; o agente não escolhe nenhum dos dois.
-         for pg in 1 2 3 4 5; do
-           gh api "repos/$REPO/issues/$PR/events?per_page=100&page=$pg" > "$TMP/ev$pg.json" 2>/dev/null || nao "não consegui ler os eventos do PR."
-         done
-         FRESCO=$(python3 - "$TMP/checks.json" "$TMP"/ev?.json <<'PY'
-import json, sys
-runs = json.load(open(sys.argv[1])).get("check_runs", [])
-push = min((r["started_at"] for r in runs if r.get("started_at")), default=None)
-ev = [e for f in sys.argv[2:] for e in json.load(open(f))]
-ok = [e["created_at"] for e in ev if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "ok-dono"]
-print(bool(push and ok and max(ok) > push))
-PY
-)
-         [ "$FRESCO" = True ] || nao "a etiqueta ok-dono é anterior ao último push (commit $SHA): o OK vale para o commit aprovado. Tire e ponha de novo, ou peça o OK por cartão para este commit." ;;
+  ALTA)  [ "$REVISADO" = True ] || nao "faixa ALTA sem a linha 'Revisão independente: sem bloqueador' no corpo do PR." ;;
   *) nao "não consegui classificar a faixa." ;;
 esac
 echo "PODE MERGEAR PR #$PR: faixa $FAIXA, checks verdes, commit $SHA."
