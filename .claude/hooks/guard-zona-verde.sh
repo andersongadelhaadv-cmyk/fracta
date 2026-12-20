@@ -36,7 +36,7 @@ esac
 
 # TRAVA: os controles do próprio agente. Nem por cartão. (napkin.md é nota do agente: livre)
 case "$REL" in
-  .claude/napkin.md) ;;
+  .claude/napkin.md|.claude/run/hash-inicial) ;;
   .claude/*|.githooks/*|scripts/scope-check.sh|scripts/faixa.sh|scripts/pode-mergear.sh)
     log_block "trava: $REL"
     echo "BLOQUEADO: '$REL' é controle do próprio agente (hooks, settings, portão de merge, faixa). Só o dono altera, pelo editor ou pelo GitHub. Entregue o diff proposto no relatório." >&2
