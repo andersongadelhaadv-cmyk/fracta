@@ -3,6 +3,9 @@
 Padrão da frota: **build no GitHub Actions → imagem no GHCR → VPS só faz pull + restart**.
 A VPS (`ssh hostinger`) **nunca** builda Docker.
 
+> **Desde 23/12/2026 o site roda na segunda VPS da frota** (segredo `WEB_VPS_HOST`). A CLI/MCP continua na
+> primeira (`VPS_HOST`, `deploy-vps.yml`). Na segunda, 80/443 só aceitam as faixas do Cloudflare (UFW).
+
 ## 1. Imagem (automático)
 `.github/workflows/deploy-web.yml` builda `apps/web/Dockerfile` e publica
 `ghcr.io/andersongadelhaadv-cmyk/fracta-web:latest` a cada push em `master` que toque
