@@ -61,7 +61,7 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           # ssh-keyscan flaka de forma transitória — tenta algumas vezes
           for i in 1 2 3 4 5; do
-            ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts && break
+            ssh-keyscan -H ${{ secrets.WEB_VPS_HOST }} >> ~/.ssh/known_hosts && break
             echo "ssh-keyscan tentativa $i falhou; retry em 5s"; sleep 5
           done
 
@@ -70,7 +70,7 @@ jobs:
       # (que outros apps usam). `docker compose up` depois usa a imagem já local.
       - name: Pull image and restart on VPS (no build on VPS)
         run: |
-          ssh -i ~/.ssh/id_ed25519 root@${{ secrets.VPS_HOST }} bash -s <<'EOF'
+          ssh -i ~/.ssh/id_ed25519 root@${{ secrets.WEB_VPS_HOST }} bash -s <<'EOF'
           set -e
           DC=$(mktemp -d)
           echo "${{ secrets.GITHUB_TOKEN }}" | docker --config "$DC" login ghcr.io -u "${{ github.actor }}" --password-stdin
