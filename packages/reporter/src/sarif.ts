@@ -26,6 +26,7 @@ interface SarifResult {
   message: { text: string }
   locations: Array<{ physicalLocation: { artifactLocation: { uri: string }; region?: { startLine: number } } }>
   partialFingerprints: { fractaFindingId: string }
+  suppressions?: Array<{ kind: 'external'; status: 'accepted'; justification: string }>
 }
 type SarifLevel = 'error' | 'warning' | 'note'
 
@@ -70,6 +71,9 @@ export function toSarif(report: ScanReport | AuditReport, opts: { toolVersion?: 
       message: { text: f.description ? `${f.title} — ${f.description}` : f.title },
       locations: [{ physicalLocation: { artifactLocation: { uri }, ...(region ? { region } : {}) } }],
       partialFingerprints: { fractaFindingId: f.id },
+      ...(f.status === 'suppressed'
+        ? { suppressions: [{ kind: 'external' as const, status: 'accepted' as const, justification: 'Suprimido em config.suppressions do targets.yaml' }] }
+        : {}),
     }
   })
 
