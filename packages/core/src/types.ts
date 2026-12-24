@@ -303,11 +303,14 @@ export interface FindingStore {
    * - id que existia e havia sido resolvido/ausente, e voltou → `regression`
    * - id inédito ou já aberto → `open`
    * Persiste o histórico (firstSeen/lastSeen/resolved). Retorna os findings com status.
+   * `completedAgents`: agentes que terminaram `ok` nesta execução. Só os achados deles
+   * podem ser dados como resolvidos por ausência. Omitido = execução completa.
    */
   applyStatus(
     saas: string,
     findings: Finding[],
     suppressions: string[],
+    completedAgents?: string[],
   ): Finding[] | Promise<Finding[]>
   /** Persiste o run completo (para painel/comparação futura). */
   recordRun(report: AuditReport): void | Promise<void>

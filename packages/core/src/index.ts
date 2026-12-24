@@ -1,5 +1,6 @@
 export * from './types.js'
 export * from './confidence.js'
+export * from './config-validation.js'
 export * from './http-client.js'
 export * from './target-validation.js'
 export * from './orchestrator.js'
