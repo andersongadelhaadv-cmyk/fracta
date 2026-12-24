@@ -3,7 +3,8 @@ import type { Finding } from '@fracta/core'
 import { classifyTrackers } from './trackers.js'
 import { detectCmp, CMP_GLOBALS, CMP_SELECTORS, type CmpProbe } from './cmp.js'
 import { buildVerifyFindings } from './findings.js'
-import { assertPublicHost, isRequestHostAllowed } from './ssrf.js'
+import { assertPublicHost } from './ssrf.js'
+import { openGuardedPage } from './guarded-page.js'
 import { BrowserUnavailableError } from './errors.js'
 
 export interface VerifyReport {
@@ -28,16 +29,19 @@ export interface BrowserLoader {
   }>
 }
 export interface BrowserLike {
-  newContext(): Promise<ContextLike>
+  newContext(opts?: { serviceWorkers: 'block' }): Promise<ContextLike>
   close(): Promise<void>
 }
 export interface ContextLike {
   newPage(): Promise<PageLike>
+  route?(pattern: string, handler: (route: RouteLike) => unknown): Promise<void>
+  routeWebSocket?(pattern: RegExp, handler: (ws: { close(): Promise<void> }) => unknown): Promise<void>
   cookies(): Promise<{ name: string }[]>
 }
 export interface FetchResponseLike {
   status(): number
   headers(): Record<string, string>
+  serverAddr?(): Promise<{ ipAddress: string } | null>
 }
 export interface RouteLike {
   request(): { url(): string }
@@ -127,44 +131,11 @@ export class RuntimeVerifier {
 
     const browser = await launchWithFallback(pw.chromium)
     try {
-      const context = await browser.newContext()
-      const page = await context.newPage()
+      const { context, page, hostAllowed } = await openGuardedPage(browser, {
+        allowPrivate: this.allowPrivate, resolver: this.resolver,
+      })
       const requestUrls: string[] = []
       page.on('request', (req) => requestUrls.push(req.url()))
-
-      const hostAllowed = (u: string) =>
-        isRequestHostAllowed(u, { allowPrivate: this.allowPrivate, resolver: this.resolver })
-
-      await page.route('**/*', async (route) => {
-        const reqUrl = route.request().url()
-        if (!(await hostAllowed(reqUrl))) return void (await route.abort())
-
-        // Validação POR-HOP: o `page.route` NÃO é reinvocado para o request que um
-        // 3xx gera internamente (verificado empiricamente), então um host público
-        // que faz `302 → 169.254.169.254` alcançaria o alvo interno. Buscamos SEM
-        // seguir o redirect, validamos o host do `Location`, e só então entregamos
-        // o 3xx ao browser — que o reemite como um request NOVO, batendo aqui de novo.
-        let resp: FetchResponseLike
-        try {
-          resp = await route.fetch({ maxRedirects: 0 })
-        } catch {
-          return void (await route.abort())
-        }
-        const status = resp.status()
-        if (status >= 300 && status < 400) {
-          const location = resp.headers()['location']
-          if (location) {
-            let nextUrl: string
-            try {
-              nextUrl = new URL(location, reqUrl).toString()
-            } catch {
-              return void (await route.abort()) // Location inparseável → fail-closed
-            }
-            if (!(await hostAllowed(nextUrl))) return void (await route.abort())
-          }
-        }
-        await route.fulfill({ response: resp })
-      })
 
       try {
         await page.goto(url.toString(), { waitUntil: 'networkidle', timeout })
@@ -176,7 +147,7 @@ export class RuntimeVerifier {
       // Guard pós-navegação: se um redirect aterrissou num host privado/interno,
       // NÃO processamos o alvo (honestidade: inconclusive, nunca extrair de host interno).
       // Cobre o vetor principal (metadata da cloud); o interceptor já bloqueia requests diretos.
-      if (!(await isRequestHostAllowed(page.url(), { allowPrivate: this.allowPrivate, resolver: this.resolver }))) {
+      if (!(await hostAllowed(page.url()))) {
         return inconclusive()
       }
 
