@@ -1,4 +1,5 @@
 import type { CspCoverageReport } from '@fracta/verify'
+import { oneLine, untrustedBlock } from './untrusted.js'
 
 export function formatCspReport(r: CspCoverageReport): string {
   if (r.verdict === 'inconclusive') {
@@ -9,11 +10,10 @@ export function formatCspReport(r: CspCoverageReport): string {
     : r.evidence.cspReportOnlyHeader
       ? `${r.evidence.cspReportOnlyHeader} (Report-Only)`
       : '(sem CSP no documento)'
-  const lines = r.findings.map(f => `- [${f.severity}] ${f.title}`)
+  const lines = r.findings.map(f => `- [${f.severity}] ${oneLine(f.title)}`)
   return (
     `Cobertura de CSP em runtime de ${r.url}\n` +
     `scripts: ${r.evidence.scriptsTotal} · violações capturadas: ${r.evidence.violations}\n` +
-    `CSP: ${csp}\n\n` +
-    `${lines.join('\n') || '(sem achados)'}`
+    untrustedBlock(`CSP: ${oneLine(csp, 2000)}\n\n${lines.join('\n') || '(sem achados)'}`)
   )
 }

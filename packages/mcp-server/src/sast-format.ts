@@ -1,4 +1,5 @@
 import type { Finding, Severity } from '@fracta/core'
+import { oneLine } from './untrusted.js'
 
 /**
  * Formatação HONESTA de achados SAST para o MCP, consciente de CONFIANÇA.
@@ -13,7 +14,7 @@ import type { Finding, Severity } from '@fracta/core'
 /** Linha do achado; marca `· baixa confiança` quando o motor rebaixou (self-detection/fixture). */
 export function fmtFinding(f: Pick<Finding, 'severity' | 'title' | 'confidence'>): string {
   const low = f.confidence === 'low' ? ' · baixa confiança' : ''
-  return `- [${f.severity}${low}] ${f.title}`
+  return `- [${f.severity}${low}] ${oneLine(f.title)}`
 }
 
 /**

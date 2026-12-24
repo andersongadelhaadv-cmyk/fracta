@@ -4,9 +4,9 @@ import { parse as parseYaml } from 'yaml'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { FractaOrchestrator, assertUsableTarget } from '@fracta/core'
+import { FractaOrchestrator, assertUsableTarget, parseSeverities } from '@fracta/core'
 import type { Target, ScanReport, ScanDepth, TargetHealth } from '@fracta/core'
-import { PassiveScanner } from '@fracta/web-scan'
+import { PassiveScanner, createSafeClient, validateScanUrl } from '@fracta/web-scan'
 import { AuthAgent } from '@fracta/agent-auth'
 import { HeadersAgent } from '@fracta/agent-headers'
 import { DnsAgent } from '@fracta/agent-dns'
@@ -31,9 +31,11 @@ import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import pkg from '../package.json' with { type: 'json' }
-import { fmtFinding, sastConfidenceSummary } from './sast-format.js'
-import { looksLikeUrl, targetFromUrl } from './target-resolver.js'
+import { fmtFinding } from './sast-format.js'
+import { scanSummary, statusText } from './scan-format.js'
+import { looksLikeUrl, repoScanName, targetFromUrl } from './target-resolver.js'
 import { promoFooter } from './promo.js'
+import { oneLine, safeJson, untrustedBlock } from './untrusted.js'
 
 // Silencia SÓ o ExperimentalWarning do `node:sqlite` (usamos o SQLite builtin de propósito).
 // Sem isso o stderr do cliente MCP recebe o aviso a cada start (ruído). Demais avisos passam.
@@ -85,7 +87,7 @@ try {
   store = new SqliteFindingStore(process.env.FRACTA_STATE ?? './fracta-state.db')
 } catch (err) {
   console.error(`[Fracta] Estado entre runs indisponível: ${(err as Error).message}`)
-  console.error(`[Fracta] MCP seguindo SEM regressão/supressão (detecção intacta).`)
+  console.error(`[Fracta] MCP seguindo SEM regressão (detecção e supressão intactas).`)
 }
 
 // Borda LLM no MCP: OPT-IN via FRACTA_LLM=1. A chave (ANTHROPIC_API_KEY) costuma
@@ -104,8 +106,17 @@ async function loadTargets(): Promise<Target[]> {
   return targets
 }
 
+/** Texto de resposta. `isError` diz ao cliente MCP que a ferramenta falhou. */
+const reply = (text: string, isError = false) => ({
+  content: [{ type: 'text' as const, text }],
+  ...(isError ? { isError } : {}),
+})
+
+// No transporte stdio, o stdout é do JSON-RPC: resumo do scan vai para o stderr.
+const log = (line: string): void => console.error(line)
+
 function buildOrchestrator(depth: ScanDepth = 'full'): FractaOrchestrator {
-  const o = new FractaOrchestrator({ depth, failOn: ['critical', 'high'], verbose: false, store, enricher })
+  const o = new FractaOrchestrator({ depth, failOn: ['critical', 'high'], verbose: false, store, enricher, log })
   o.registerAgents([
     new HeadersAgent(), new DnsAgent(), new AuthAgent(), new IdorAgent(),
     new DocsAgent(), new TenantAgent(), new RaceAgent(),
@@ -122,13 +133,31 @@ function buildSastOrchestrator(repoPath: string): FractaOrchestrator {
     const ok = existsSync(repoPath)
     return { repoAccessible: ok, status: ok ? 'healthy' : 'unreachable' }
   }
-  const o = new FractaOrchestrator({ depth: 'full', failOn: ['critical', 'high'], verbose: false, store, enricher, healthCheck })
+  const o = new FractaOrchestrator({ depth: 'full', failOn: ['critical', 'high'], verbose: false, store, enricher, healthCheck, log })
   o.registerAgents([
     new DependenciesAgent(), new SecretsAgent(), new StackAgent(),
     new SemgrepAgent(), new ComplianceAgent(), new DocsAgent(),
   ])
   return o
 }
+
+/**
+ * Orchestrator do `check_headers` por URL solta. A URL não foi declarada pelo dono no
+ * targets.yaml, então até o preflight usa o cliente que recusa IP interno em cada conexão.
+ * Sem store: um host avulso não é um alvo acompanhado entre execuções.
+ */
+function buildUrlHeadersOrchestrator(): FractaOrchestrator {
+  const createClient = createSafeClient()
+  const healthCheck = async (target: Target): Promise<TargetHealth> => {
+    const up = await createClient(target.url).request('/', { timeoutMs: 5_000 }).then(() => true, () => false)
+    return { repoAccessible: true, stagingResponding: up, status: up ? 'healthy' : 'unreachable' }
+  }
+  return new FractaOrchestrator({ failOn: ['critical', 'high'], enricher, healthCheck, log })
+    .registerAgent(new HeadersAgent({ createClient }))
+}
+
+const DEPTHS: readonly ScanDepth[] = ['quick', 'full', 'paranoid']
+const FORMATS = ['markdown', 'json', 'sarif']
 
 const lastReports = new Map<string, ScanReport>()
 
@@ -206,7 +235,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'check_headers',
       description:
-        'READ-ONLY (só um GET dos response headers) — seguro em PRODUÇÃO, sem intrusão. Aceite uma URL direta (ex.: https://exemplo.com.br) SEM config nenhuma, ou o nome de um target do targets.yaml. Verifica security headers (CSP, HSTS, X-Frame-Options…) e configuração de CORS.',
+        'READ-ONLY (só um GET dos response headers) — seguro em PRODUÇÃO, sem intrusão. Aceite uma URL direta (ex.: https://exemplo.com.br) SEM config nenhuma, ou o nome de um target do targets.yaml. Verifica security headers (CSP, HSTS, X-Frame-Options…) e configuração de CORS. URL direta só alcança host público; para alvo interno/localhost, declare-o no targets.yaml.',
       inputSchema: {
         type: 'object',
         properties: { target: { type: 'string', description: 'URL http(s) direta (recomendado) OU nome de um target do targets.yaml' } },
@@ -255,63 +284,64 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // ── Zero-config: scan passivo de qualquer URL (reusa o motor do fracta.pro) ──
     if (name === 'passive_scan') {
       const url = a.url
-      if (!url) return { content: [{ type: 'text', text: 'Informe `url`.' }] }
+      if (!url) return reply('Informe `url`.', true)
       const r = await new PassiveScanner().scan(url)
       const head = r.verdict === 'inconclusive'
         ? 'INCONCLUSIVO (alvo não avaliável — ausência de achados ≠ seguro)'
         : `Nota ${r.grade} (${r.score}/100)`
       const bySev = r.findings.reduce<Record<string, number>>((m, f) => ((m[f.severity] = (m[f.severity] ?? 0) + 1), m), {})
       const lines = r.findings.map(fmtFinding)
-      const txt = `Scan passivo de ${r.url}\n${head} · checks: ${r.checks.map(c => `${c.name}=${c.status}`).join(', ')}\nSeveridades: ${JSON.stringify(bySev)}\n\n${lines.join('\n') || '(sem achados nos checks executados)'}`
-      return { content: [{ type: 'text', text: txt + promoFooter() }] }
+      const txt = `Scan passivo de ${r.url}\n${head} · checks: ${r.checks.map(c => `${c.name}=${c.status}`).join(', ')}\nSeveridades: ${JSON.stringify(bySev)}\n\n${lines.length > 0 ? untrustedBlock(lines.join('\n')) : '(sem achados nos checks executados)'}`
+      return reply(txt + promoFooter())
     }
 
     // ── Zero-config: auditoria SAST do repositório local (sem targets.yaml) ──
     if (name === 'scan_repo') {
       const path = (a.path && a.path.trim()) || process.cwd()
-      if (!existsSync(path)) return { content: [{ type: 'text', text: `Caminho não encontrado: ${path}` }] }
+      if (!existsSync(path)) return reply(`Caminho não encontrado: ${path}`, true)
       const rawStack = (args as Record<string, unknown> | undefined)?.stack
       const stack = Array.isArray(rawStack) ? rawStack.map(String) : []
-      const target: Target = { name: 'repo-scan', url: 'file://local', stack, repoPath: path }
+      const target: Target = { name: repoScanName(path), url: 'file://local', stack, repoPath: path }
       const report = await buildSastOrchestrator(path).scan(target)
-      lastReports.set('repo-scan', report)
+      lastReports.set(target.name, report)
+      lastReports.set('repo-scan', report) // atalho: último scan_repo da sessão
       const { mdPath } = await new FractaReporter({ toolVersion: pkg.version }).save(report)
-      const statusTxt = report.verdict === 'inconclusive' ? 'INCONCLUSIVO' : report.passed ? 'PASSOU' : 'FALHOU'
-      const lines = report.findings.slice(0, 40).map(fmtFinding)
-      const more = report.findings.length > 40 ? `\n… +${report.findings.length - 40} achados` : ''
-      const txt = `Auditoria SAST de ${path}\nStatus: ${statusTxt}. ${sastConfidenceSummary(report.findings)}\nRelatório: ${mdPath}\n\n${lines.join('\n')}${more}`
-      return { content: [{ type: 'text', text: txt + promoFooter() }] }
+      const ativos = report.findings.filter(f => f.status !== 'suppressed')
+      const lines = ativos.slice(0, 40).map(fmtFinding)
+      const more = ativos.length > 40 ? `\n… +${ativos.length - 40} achados` : ''
+      const txt = `Auditoria SAST de ${path}\n${scanSummary(report)}\nRelatório: ${mdPath}\n\n${lines.length > 0 ? untrustedBlock(lines.join('\n')) : '(sem achados)'}${more}`
+      return reply(txt + promoFooter())
     }
 
     if (name === 'verify_consent') {
       const url = a.url
-      if (!url) return { content: [{ type: 'text', text: 'Informe `url`.' }] }
+      if (!url) return reply('Informe `url`.', true)
       try {
         const { RuntimeVerifier } = await import('@fracta/verify')
         const report = await new RuntimeVerifier().verifyConsent(url)
         const { formatVerifyReport } = await import('./verify-format.js')
-        return { content: [{ type: 'text', text: formatVerifyReport(report) }] }
+        return reply(formatVerifyReport(report))
       } catch (e) {
         const msg = e instanceof Error && e.name === 'BrowserUnavailableError'
           ? e.message
-          : `Falha na verificação em runtime: ${e instanceof Error ? e.message : String(e)}`
-        return { content: [{ type: 'text', text: msg }] }
+          : `Falha na verificação em runtime: ${oneLine(e instanceof Error ? e.message : String(e))}`
+        return reply(msg, true)
       }
     }
 
     if (name === 'verify_csp') {
       const url = a.url
-      if (!url) return { content: [{ type: 'text', text: 'Informe `url`.' }] }
+      if (!url) return reply('Informe `url`.', true)
       try {
         const { RuntimeCspVerifier } = await import('@fracta/verify')
         const report = await new RuntimeCspVerifier().verifyCoverage(url)
         const { formatCspReport } = await import('./csp-format.js')
-        return { content: [{ type: 'text', text: formatCspReport(report) }] }
+        return reply(formatCspReport(report))
       } catch (e) {
         const msg = e instanceof Error && e.name === 'BrowserUnavailableError'
           ? e.message
-          : `Falha na auditoria de CSP em runtime: ${e instanceof Error ? e.message : String(e)}`
-        return { content: [{ type: 'text', text: msg }] }
+          : `Falha na auditoria de CSP em runtime: ${oneLine(e instanceof Error ? e.message : String(e))}`
+        return reply(msg, true)
       }
     }
 
@@ -320,7 +350,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       // sem targets.yaml — o config existe para PROTEGER os scans intrusivos
       // (auth/idor/scan_target), não um GET de headers seguro em prod.
       let target: Target | undefined
-      if (name === 'check_headers' && looksLikeUrl(a.target)) {
+      const looseUrl = name === 'check_headers' && looksLikeUrl(a.target)
+      if (looseUrl) {
+        await validateScanUrl(a.target.trim()) // recusa alvo interno com o motivo na resposta
         target = targetFromUrl(a.target)
       } else {
         const targets = await loadTargets()
@@ -329,7 +361,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const hint = name === 'check_headers'
             ? ` — ou passe uma URL http(s) direta (ex.: https://exemplo.com.br), sem config.`
             : ''
-          return { content: [{ type: 'text', text: `Target "${a.target}" não encontrado no targets.yaml${hint}` }] }
+          return reply(`Target "${a.target}" não encontrado no targets.yaml${hint}`, true)
         }
       }
 
@@ -340,48 +372,47 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       const scopedTarget = agentFilter ? { ...target, agents: agentFilter } : target
       const depth = (a.depth as ScanDepth) ?? 'full'
-      const report = await buildOrchestrator(depth).scan(scopedTarget)
+      if (!DEPTHS.includes(depth)) return reply(`depth inválido: "${depth}". Valores válidos: ${DEPTHS.join(', ')}.`, true)
+      const report = await (looseUrl ? buildUrlHeadersOrchestrator() : buildOrchestrator(depth)).scan(scopedTarget)
       lastReports.set(a.target, report)
 
       const reporter = new FractaReporter({ toolVersion: pkg.version })
       const { mdPath } = await reporter.save(report)
 
-      const statusTxt = report.verdict === 'inconclusive'
-        ? 'INCONCLUSIVO (alvo não exercido — ausência de achados ≠ seguro)'
-        : report.passed ? 'PASSOU' : 'FALHOU'
-      const summary = `Scan concluído. Status: ${statusTxt}. ${sastConfidenceSummary(report.findings)}. Relatório: ${mdPath}`
-      return { content: [{ type: 'text', text: summary + promoFooter() }] }
+      return reply(`Scan concluído. ${scanSummary(report)}\nRelatório: ${mdPath}` + promoFooter())
     }
 
     if (name === 'audit_docs') {
       const repoPath = a.repoPath ?? './'
       const docsTarget: Target = { name: 'docs-audit', url: 'file://local', stack: [] }
-      const o = new FractaOrchestrator({ depth: 'full' })
+      const o = new FractaOrchestrator({ depth: 'full', log })
       o.registerAgents([new DocsAgent(repoPath)])
       const report = await o.scan(docsTarget)
       lastReports.set('docs-audit', report)
-      return { content: [{ type: 'text', text: `Docs audit: ${report.summary.total} findings. Medium: ${report.summary.medium}, Low: ${report.summary.low}` + promoFooter() }] }
+      return reply(`Docs audit: ${report.summary.total} findings. Medium: ${report.summary.medium}, Low: ${report.summary.low}. ${statusText(report)}` + promoFooter())
     }
 
     if (name === 'get_findings') {
       const report = lastReports.get(a.target ?? 'docs-audit')
-      if (!report) return { content: [{ type: 'text', text: 'Nenhum scan encontrado. Execute scan_target primeiro.' }] }
-      const findings = a.severity ? report.findings.filter(f => f.severity === a.severity) : report.findings
-      return { content: [{ type: 'text', text: JSON.stringify(findings, null, 2) }] }
+      if (!report) return reply('Nenhum scan encontrado. Execute scan_target primeiro.', true)
+      const [severity] = a.severity ? parseSeverities([a.severity], '`severity`') : []
+      const findings = severity ? report.findings.filter(f => f.severity === severity) : report.findings
+      return reply(untrustedBlock(safeJson(findings)))
     }
 
     if (name === 'generate_report') {
       const report = lastReports.get(a.target)
-      if (!report) return { content: [{ type: 'text', text: 'Nenhum scan encontrado. Execute scan_target primeiro.' }] }
+      if (!report) return reply('Nenhum scan encontrado. Execute scan_target primeiro.', true)
+      if (a.format && !FORMATS.includes(a.format)) return reply(`format inválido: "${a.format}". Valores válidos: ${FORMATS.join(', ')}.`, true)
       const reporter = new FractaReporter({ toolVersion: pkg.version })
       const { mdPath, jsonPath, sarifPath } = await reporter.save(report)
       const path = a.format === 'json' ? jsonPath : a.format === 'sarif' ? sarifPath : mdPath
-      return { content: [{ type: 'text', text: `Relatório salvo em: ${path}` + promoFooter() }] }
+      return reply(`Relatório salvo em: ${path}` + promoFooter())
     }
 
-    return { content: [{ type: 'text', text: `Tool desconhecida: ${name}` }] }
+    return reply(`Tool desconhecida: ${name}`, true)
   } catch (err) {
-    return { content: [{ type: 'text', text: `Erro: ${String(err)}` }] }
+    return reply(`Erro: ${oneLine(err instanceof Error ? err.message : String(err), 1000)}`, true)
   }
 })
 

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
+import { basename } from 'node:path'
 import type { Target } from '@fracta/core'
 
 /**
@@ -25,4 +28,13 @@ export function targetFromUrl(url: string): Target {
     /* host impronunciável — mantém a URL crua como nome */
   }
   return { name, url: clean, stack: [] }
+}
+
+/**
+ * Nome estável do alvo de `scan_repo`, derivado do caminho. Com um nome fixo, dois
+ * repositórios dividiriam o mesmo estado e um geraria regressão falsa no outro.
+ */
+export function repoScanName(path: string): string {
+  const real = realpathSync(path)
+  return `repo-scan-${basename(real) || 'raiz'}-${createHash('sha256').update(real).digest('hex').slice(0, 8)}`
 }
