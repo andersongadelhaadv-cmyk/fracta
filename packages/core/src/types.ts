@@ -175,6 +175,8 @@ export interface HttpResponse {
   headers: Record<string, string>
   body: unknown
   raw: string
+  /** true = o corpo passou do `maxBodyBytes` do cliente e `raw` tem só o começo. */
+  truncated?: boolean
 }
 
 export interface RequestOptions {

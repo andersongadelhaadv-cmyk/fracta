@@ -144,6 +144,11 @@ const BLOCKED_PORTS = new Set([
   5432, 5984, 6379, 9200, 9300, 11211, 27017,
 ])
 
+/** true = porta de serviço interno comum. Vale na URL informada E em cada hop de redirect. */
+export function isBlockedPort(port: string | number | null | undefined): boolean {
+  return !!port && BLOCKED_PORTS.has(Number(port))
+}
+
 /**
  * Valida uma URL de scan ANTES de qualquer fetch. Sem esquema → assume https.
  * Recusa: esquema != http/https; credenciais embutidas (userinfo); porta de
@@ -173,7 +178,7 @@ export async function validateScanUrl(
   if (url.username || url.password) {
     throw new SsrfError('Credenciais embutidas na URL não são permitidas')
   }
-  if (url.port && BLOCKED_PORTS.has(Number(url.port))) {
+  if (isBlockedPort(url.port)) {
     throw new SsrfError(`Porta não permitida: ${url.port} (serviço interno)`)
   }
   if (url.hostname.length > 253) {

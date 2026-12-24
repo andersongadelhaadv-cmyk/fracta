@@ -6,21 +6,11 @@ import { validateScanUrl } from './ssrf-guard.js'
 import { createSafeClient } from './safe-fetch.js'
 import { findCookieIssues } from './cookie-check.js'
 import { checkLgpdLite, findPrivacyHref } from './lgpd-lite.js'
+import { stripHtml } from './html-text.js'
 import { detectBotChallenge } from './bot-challenge.js'
 import { detectStack } from './detect-stack.js'
 import { grade } from './grader.js'
 import type { PassiveScanResult, ScanCheck, ScanGrade, ScanVerdict } from './types.js'
-
-/** HTML → texto legível (tira script/style/tags) p/ a análise determinística da política. */
-function stripHtml(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
 
 /**
  * Orquestra SÓ checks passivos (apenas GETs, zero intrusão) reusando o motor Fracta:
@@ -81,14 +71,14 @@ export class PassiveScanner {
             const policyUrl = new URL(href, url)
             if (policyUrl.host === url.host && /^https?:$/.test(policyUrl.protocol)) {
               const pres = await client.request(policyUrl.pathname + policyUrl.search, { timeoutMs: 8000 })
-              if (pres.raw && !detectBotChallenge(pres.status, pres.headers, pres.raw).challenged) {
+              if (pres.raw && !pres.truncated && !detectBotChallenge(pres.status, pres.headers, pres.raw).challenged) {
                 policy = { text: stripHtml(pres.raw), url: policyUrl.toString() }
               }
             }
           } catch { /* política ilegível/externa — segue sem ela */ }
         }
 
-        findings.push(...checkLgpdLite(html, setCookie, saas, runId, policy))
+        findings.push(...checkLgpdLite(html, setCookie, saas, runId, policy, undefined, res.truncated))
       }
     } catch { /* idem */ }
 

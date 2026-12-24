@@ -7,10 +7,33 @@ import { SkippedCheck } from './types.js'
  * `@fracta/web-scan` injeta um agent com `connect.lookup` validador de IP para
  * fechar SSRF por redirect/DNS-rebinding em TODO hop de conexão. `redirect`
  * permite forçar 'manual' onde seguir redirect for perigoso.
+ * `maxBodyBytes` limita o corpo lido (bytes já descomprimidos): o excedente é
+ * descartado e a resposta sai com `truncated: true`. Sem ele, lê tudo.
  */
 export interface HttpClientOptions {
   dispatcher?: unknown
   redirect?: 'follow' | 'manual' | 'error'
+  maxBodyBytes?: number
+}
+
+/** Lê o corpo até `maxBytes` e cancela o resto (para também a descompressão). */
+async function readBody(res: Response, maxBytes?: number): Promise<{ raw: string; truncated: boolean }> {
+  if (maxBytes === undefined || !res.body) return { raw: await res.text(), truncated: false }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let raw = ''
+  let left = maxBytes
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return { raw: raw + decoder.decode(), truncated: false }
+    if (value.byteLength > left) {
+      raw += decoder.decode(value.subarray(0, left))
+      await reader.cancel().catch(() => { /* conexão já caiu: nada a cancelar */ })
+      return { raw, truncated: true }
+    }
+    raw += decoder.decode(value, { stream: true })
+    left -= value.byteLength
+  }
 }
 
 export class FractaHttpClient {
@@ -56,7 +79,7 @@ export class FractaHttpClient {
       if (this.clientOptions.dispatcher) init.dispatcher = this.clientOptions.dispatcher
       const res = await fetch(`${this.baseUrl}${normalizedPath}`, init as RequestInit)
 
-      const raw = await res.text()
+      const { raw, truncated } = await readBody(res, this.clientOptions.maxBodyBytes)
       let parsed: unknown = raw
       const ct = res.headers.get('content-type') ?? ''
       if (ct.includes('application/json')) {
@@ -66,7 +89,7 @@ export class FractaHttpClient {
       const responseHeaders: Record<string, string> = {}
       res.headers.forEach((value, key) => { responseHeaders[key] = value })
 
-      return { status: res.status, headers: responseHeaders, body: parsed, raw }
+      return { status: res.status, headers: responseHeaders, body: parsed, raw, ...(truncated ? { truncated } : {}) }
     } finally {
       clearTimeout(timer)
     }
