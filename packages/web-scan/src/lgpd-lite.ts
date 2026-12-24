@@ -136,7 +136,7 @@ export function checkLgpdLite(
     out.push(lgpdFinding(
       saas, runId, 'lgpd-third-party-trackers', 'info',
       'Rastreadores de terceiros detectados (LGPD-lite, beta)',
-      `Detectei rastreadores: ${trackers.join(', ')}. Sob a LGPD, rastreamento exige base legal e cookies não-essenciais exigem consentimento PRÉVIO (Art. 7º/8º). ${hasConsent ? 'Detectei sinais de banner de consentimento (CMP) — confirme que ele bloqueia os trackers ANTES do aceite.' : 'NÃO detectei banner/CMP de consentimento no HTML — se os trackers acima carregam sem gate, provavelmente disparam ANTES de qualquer consentimento (Art. 7º/8º). Rode a análise com browser p/ confirmar.'} Heurística beta (não executa JS); informativo, não penaliza a nota.`,
+      `Detectei rastreadores: ${trackers.join(', ')}. Sob a LGPD, rastreamento exige base legal e cookies não-essenciais exigem consentimento PRÉVIO (Art. 7º/8º). ${hasConsent ? 'Detectei sinais de banner de consentimento (CMP) — confirme que ele bloqueia os trackers ANTES do aceite.' : truncated ? 'A página é grande demais e foi lida só em parte: não dá para dizer se há banner de consentimento.' : 'NÃO detectei banner/CMP de consentimento no HTML — se os trackers acima carregam sem gate, provavelmente disparam ANTES de qualquer consentimento (Art. 7º/8º). Rode a análise com browser p/ confirmar.'} Heurística beta (não executa JS); informativo, não penaliza a nota.`,
       'Garanta um banner de consentimento que bloqueie cookies/trackers não-essenciais até o aceite, base legal documentada, e uma Política de Privacidade clara.',
       `trackers: ${trackers.join(', ')}`,
     ))

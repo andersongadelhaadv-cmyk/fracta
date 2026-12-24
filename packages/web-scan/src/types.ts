@@ -1,5 +1,12 @@
 import type { Finding } from '@fracta/core'
 
+/**
+ * Versão das regras de detecção. SUBA ao mudar regra, peso ou severidade: o monitor não
+ * compara scans de versões diferentes, senão o assinante recebe "seu site piorou" quando
+ * quem mudou foi o Fracta.
+ */
+export const ENGINE_VERSION = '2026-12-24'
+
 export type ScanGrade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F'
 
 /** Veredito honesto: 'ok' = alvo exercido; 'inconclusive' = inacessível (ausência ≠ seguro). */
@@ -22,6 +29,10 @@ export interface PassiveScanResult {
   /** Quais checks rodaram — um check pulado NÃO vira "seguro". */
   checks: ScanCheck[]
   scannedAt: string // ISO
+  /** Página avaliada, quando o site redirecionou para outro host. */
+  finalUrl?: string
+  /** Versão das regras. Ausente em scans antigos. */
+  engine?: string
 }
 
 /** Erro tipado de validação SSRF — a URL foi recusada antes de qualquer fetch. */

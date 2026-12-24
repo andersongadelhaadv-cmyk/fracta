@@ -1,16 +1,23 @@
 import { randomUUID } from 'node:crypto'
+import type { Agent } from 'undici'
 import type { Finding, ScanScope } from '@fracta/core'
 import { HeadersAgent } from '@fracta/agent-headers'
 import { DnsAgent } from '@fracta/agent-dns'
 import { validateScanUrl } from './ssrf-guard.js'
-import { createSafeClient } from './safe-fetch.js'
+import { PageClient, createSafeDispatcher } from './safe-fetch.js'
 import { findCookieIssues } from './cookie-check.js'
 import { checkLgpdLite, findPrivacyHref } from './lgpd-lite.js'
 import { stripHtml } from './html-text.js'
 import { detectBotChallenge } from './bot-challenge.js'
 import { detectStack } from './detect-stack.js'
+import { httpsFinding, tlsErrorCode } from './https-check.js'
 import { grade } from './grader.js'
+import { ENGINE_VERSION } from './types.js'
 import type { PassiveScanResult, ScanCheck, ScanGrade, ScanVerdict } from './types.js'
+
+/** Prazo total do scan: abaixo dos 30s em que o nginx desiste e devolve 504. */
+const SCAN_DEADLINE_MS = 22_000
+const DNS_DEADLINE_MS = 10_000
 
 /**
  * Orquestra SÓ checks passivos (apenas GETs, zero intrusão) reusando o motor Fracta:
@@ -35,83 +42,73 @@ export class PassiveScanner {
       : await validateScanUrl(input)
     const saas = url.hostname
     const runId = randomUUID()
-    const createClient = createSafeClient(allowPrivate)
+    const dispatcher = createSafeDispatcher(allowPrivate)
+    const deadline = Date.now() + SCAN_DEADLINE_MS
+    const page = new PageClient(url, deadline, dispatcher)
 
     const findings: Finding[] = []
     let headersRan = false
     let contentRan = false
+    let httpsRan = false
+    let finalUrl: string | undefined
     let detectedStack: string[] = []
 
-    // 1) Conteúdo cru (1 GET passivo): cookies + LGPD-lite + DETECÇÃO DE STACK.
-    //    Roda ANTES do HEADERS agent para alimentar o stack detectado → o agente
-    //    entrega o fix EXATO (ex.: snippet de next.config.js em vez do genérico).
+    // Postura de e-mail/DNS (SPF/DMARC/DKIM): só queries DNS, independe da página → em paralelo.
+    const dns = within(new DnsAgent().run(this.scope('DNS Agent', saas, url, [], runId)), DNS_DEADLINE_MS)
+      .then((f) => f, () => null) // DNS indisponível → check pulado, honesto
+
     try {
-      const client = createClient(url.toString())
-      const res = await client.request('/', { timeoutMs: 8000 })
-      contentRan = true
+      // 1) Conteúdo cru (1 GET passivo): cookies + LGPD-lite + DETECÇÃO DE STACK.
+      //    Roda ANTES do HEADERS agent para alimentar o stack detectado → o agente
+      //    entrega o fix EXATO (ex.: snippet de next.config.js em vez do genérico).
+      const res = await page.request('/', { timeoutMs: 8000 })
       const html = res.raw ?? ''
-      detectedStack = detectStack(res.headers as Record<string, string | string[] | undefined>, html)
-      const sc = res.headers['set-cookie'] as unknown as string[] | string | undefined
-      const setCookie = Array.isArray(sc) ? sc : sc ? [sc] : []
+      const setCookie = res.setCookies ?? []
+      detectedStack = detectStack(res.headers, html)
+      const final = new URL(res.url || url)
+      if (final.host !== url.host) finalUrl = final.origin + final.pathname
 
       // Se o alvo respondeu com desafio de bot-management, a "página" é o desafio —
       // não inferimos nada dela. Nota honesta e paramos os checks de conteúdo.
       const challenge = detectBotChallenge(res.status, res.headers, html)
       if (challenge.challenged && challenge.vendor) {
         findings.push(...checkLgpdLite(html, setCookie, saas, runId, undefined, { vendor: challenge.vendor }))
-      } else {
+      } else if (res.status < 500) {
+        contentRan = true
         findings.push(...findCookieIssues(setCookie, saas, runId))
-
-        // Lê a Política de Privacidade (MESMO host) p/ análise determinística do Art. 9º.
-        // +1 GET passivo. Externa/ilegível/desafiada → segue sem ela (honesto).
-        let policy: { text: string; url: string } | undefined
-        const href = findPrivacyHref(html)
-        if (href) {
-          try {
-            const policyUrl = new URL(href, url)
-            if (policyUrl.host === url.host && /^https?:$/.test(policyUrl.protocol)) {
-              const pres = await client.request(policyUrl.pathname + policyUrl.search, { timeoutMs: 8000 })
-              if (pres.raw && !pres.truncated && !detectBotChallenge(pres.status, pres.headers, pres.raw).challenged) {
-                policy = { text: stripHtml(pres.raw), url: policyUrl.toString() }
-              }
-            }
-          } catch { /* política ilegível/externa — segue sem ela */ }
-        }
-
+        const policy = await this.readPolicy(html, final, deadline, dispatcher)
         findings.push(...checkLgpdLite(html, setCookie, saas, runId, policy, undefined, res.truncated))
       }
-    } catch { /* idem */ }
 
-    // 2) HEADERS agent (passivo) — reusa o motor, transporte endurecido injetado.
-    //    Recebe o stack detectado no passo 1 → recomendações com o fix EXATO do stack.
-    try {
-      const scope: ScanScope = {
-        target: { name: saas, url: url.toString(), stack: detectedStack },
-        depth: 'quick',
-        agents: ['HEADERS Agent'],
-        runId,
-        startedAt: new Date(),
+      // 2) HEADERS agent (passivo) — reusa o motor, transporte endurecido injetado.
+      //    Erro 5xx, bloqueio e desafio de bot não são o site: não rendem nota.
+      if (res.status < 500 && res.status !== 429 && !challenge.challenged) {
+        const scope = this.scope('HEADERS Agent', saas, url, detectedStack, runId)
+        findings.push(...(await new HeadersAgent({ createClient: () => page }).run(scope)))
+        headersRan = true
+        if (!allowPrivate) {
+          const plainHttp = final.protocol === 'http:' ? { kind: 'no-https' as const } : await this.httpProblem(final, deadline, dispatcher)
+          if (plainHttp) findings.push(httpsFinding(plainHttp, final.hostname, runId))
+          httpsRan = true
+        }
       }
-      findings.push(...(await new HeadersAgent({ createClient }).run(scope)))
-      headersRan = true
-    } catch { /* inacessível ou skip — tratado pelo verdict honesto */ }
+    } catch (e) {
+      // Certificado inválido é um fato medido, não "site fora do ar". O resto é inconclusivo.
+      const code = tlsErrorCode(e)
+      if (code) {
+        findings.push(httpsFinding({ kind: 'bad-certificate', code }, saas, runId))
+        httpsRan = true
+      }
+    }
 
-    // 3) Postura de e-mail/DNS (SPF/DMARC/DKIM) — passivo (só queries DNS), anti-spoofing.
-    let dnsRan = false
-    try {
-      const scope: ScanScope = {
-        target: { name: saas, url: url.toString(), stack: [] },
-        depth: 'quick',
-        agents: ['DNS Agent'],
-        runId,
-        startedAt: new Date(),
-      }
-      findings.push(...(await new DnsAgent().run(scope)))
-      dnsRan = true
-    } catch { /* DNS indisponível — segue sem, honesto */ }
+    const dnsFindings = await dns
+    const dnsRan = dnsFindings !== null
+    findings.push(...(dnsFindings ?? []))
+    void dispatcher.close().catch(() => { /* conexões já encerradas */ })
 
     const checks: ScanCheck[] = [
       { name: 'security-headers', status: headersRan ? 'ok' : 'skipped' },
+      { name: 'https', status: httpsRan ? 'ok' : 'skipped' },
       { name: 'cookies+lgpd', status: contentRan ? 'ok' : 'skipped' },
       { name: 'email-dns', status: dnsRan ? 'ok' : 'skipped' },
     ]
@@ -133,6 +130,46 @@ export class PassiveScanner {
       verdict,
       checks,
       scannedAt: new Date().toISOString(),
+      engine: ENGINE_VERSION,
+      ...(finalUrl ? { finalUrl } : {}),
     }
   }
+
+  private scope(agent: string, saas: string, url: URL, stack: string[], runId: string): ScanScope {
+    return { target: { name: saas, url: url.toString(), stack }, depth: 'quick', agents: [agent], runId, startedAt: new Date() }
+  }
+
+  /** A porta 80 leva para HTTPS? Porta fechada também serve: não há tráfego sem criptografia. */
+  private async httpProblem(site: URL, deadline: number, dispatcher: Agent): Promise<{ kind: 'no-redirect' } | null> {
+    try {
+      const res = await new PageClient(new URL(`http://${site.hostname}/`), deadline, dispatcher).request('/', { timeoutMs: 4000 })
+      return res.status < 400 && res.url?.startsWith('http://') ? { kind: 'no-redirect' } : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Lê a Política de Privacidade (MESMO host da página final) p/ análise determinística do
+   * Art. 9º. +1 GET passivo. Externa, com erro, cortada ou desafiada → segue sem ela (honesto).
+   */
+  private async readPolicy(html: string, finalUrl: URL, deadline: number, dispatcher: Agent): Promise<{ text: string; url: string } | undefined> {
+    const href = findPrivacyHref(html)
+    if (!href) return undefined
+    try {
+      const policyUrl = new URL(href, finalUrl)
+      if (policyUrl.host !== finalUrl.host || !/^https?:$/.test(policyUrl.protocol)) return undefined
+      const res = await new PageClient(policyUrl, deadline, dispatcher).request('/', { timeoutMs: 8000 })
+      if (res.status !== 200 || res.truncated || detectBotChallenge(res.status, res.headers, res.raw).challenged) return undefined
+      return { text: stripHtml(res.raw), url: policyUrl.toString() }
+    } catch {
+      return undefined
+    }
+  }
+}
+
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('prazo esgotado')), ms) })
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer))
 }

@@ -45,8 +45,10 @@ export function diffScans(previous: PassiveScanResult, current: PassiveScanResul
 
   const findingsChanged = newFindings.length > 0 || resolvedFindings.length > 0
   const changed = gradeDelta === 'worsened' || gradeDelta === 'improved' || findingsChanged
-  // Regressão só quando piora medível: nota caiu OU achado novo. 'unknown' nunca regride.
-  const regressed = gradeDelta === 'worsened' || newFindings.length > 0
+  // Regressão só quando piora medível: nota caiu OU achado novo acima de `info`. 'unknown'
+  // nunca regride: contra um scan inconclusivo, todo achado antigo pareceria novo.
+  const comparable = gradeDelta !== 'unknown' && previous.engine === current.engine
+  const regressed = comparable && (gradeDelta === 'worsened' || newFindings.some((f) => f.severity !== 'info'))
 
   return {
     url: current.url,

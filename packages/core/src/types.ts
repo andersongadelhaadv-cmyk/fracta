@@ -177,6 +177,10 @@ export interface HttpResponse {
   raw: string
   /** true = o corpo passou do `maxBodyBytes` do cliente e `raw` tem só o começo. */
   truncated?: boolean
+  /** Cada `Set-Cookie` separado (em `headers` só o último sobrevive: a chave se repete). */
+  setCookies?: string[]
+  /** URL final, depois dos redirects. */
+  url?: string
 }
 
 export interface RequestOptions {

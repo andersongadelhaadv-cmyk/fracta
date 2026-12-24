@@ -89,7 +89,7 @@ export class FractaHttpClient {
       const responseHeaders: Record<string, string> = {}
       res.headers.forEach((value, key) => { responseHeaders[key] = value })
 
-      return { status: res.status, headers: responseHeaders, body: parsed, raw, ...(truncated ? { truncated } : {}) }
+      return { status: res.status, headers: responseHeaders, body: parsed, raw, setCookies: res.headers.getSetCookie(), url: res.url, ...(truncated ? { truncated } : {}) }
     } finally {
       clearTimeout(timer)
     }

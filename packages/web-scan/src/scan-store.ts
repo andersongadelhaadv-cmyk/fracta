@@ -3,6 +3,13 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite'
 import type { PassiveScanResult } from './types.js'
 
+const DAY_MS = 24 * 60 * 60 * 1000
+/** Validade do link de confirmação da assinatura. */
+const CONFIRM_TTL_MS = 2 * DAY_MS
+/** Pedidos de assinatura por destinatário em 24h: ninguém enche a caixa de terceiro. */
+const MAX_REQUESTS_PER_EMAIL = 3
+const EMAIL_RETENTION_MS = 365 * DAY_MS
+
 // node:sqlite é builtin recente (Node >= 22.5); carregado via require em runtime
 // para escapar da análise estática do bundler (vite/vitest), igual ao @fracta/store.
 const nodeRequire = createRequire(import.meta.url)
@@ -23,12 +30,15 @@ function loadSqlite(): typeof import('node:sqlite') {
  */
 export class SqliteScanStore {
   private readonly db: DatabaseSyncType
+  private readonly retentionMs: number
+  private lastPurge = 0
   constructor(path = './fracta-web.db', opts: { retentionDays?: number } = {}) {
     const { DatabaseSync } = loadSqlite()
     this.db = new DatabaseSync(path)
     if (path !== ':memory:') {
       try { this.db.exec('PRAGMA journal_mode = WAL') } catch { /* fs read-only: segue sem WAL */ }
     }
+    this.db.exec('PRAGMA busy_timeout = 5000') // outro processo (backup, deploy) pode segurar o lock
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS scan (
         share_id TEXT PRIMARY KEY, url TEXT NOT NULL, scanned_at_ms INTEGER NOT NULL, result_json TEXT NOT NULL
@@ -47,18 +57,41 @@ export class SqliteScanStore {
         created_at_ms INTEGER NOT NULL,
         UNIQUE(email, url)
       );
+      -- Pedido de assinatura e prova do consentimento (LGPD art. 8º, §2º): só vira
+      -- assinatura quando o DONO do e-mail confirma pelo link.
+      CREATE TABLE IF NOT EXISTS consent (
+        token TEXT PRIMARY KEY, email TEXT NOT NULL, url TEXT NOT NULL, version TEXT NOT NULL,
+        requested_at_ms INTEGER NOT NULL, confirmed_at_ms INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_consent_email ON consent (email, requested_at_ms);
     `)
-    // Retenção: limpa scans antigos no boot (limita crescimento de disco num endpoint público).
-    const days = opts.retentionDays ?? 90
-    if (days > 0) {
-      try { this.pruneOlderThan(days * 24 * 60 * 60 * 1000) } catch { /* best-effort */ }
+    this.retentionMs = (opts.retentionDays ?? 90) * DAY_MS
+    this.purgeIfDue(Date.now())
+  }
+
+  /**
+   * Expurgo prometido na Política de Privacidade, no máximo 1x/dia. Roda no boot e a cada
+   * scan salvo: só no boot, um processo que fica meses no ar nunca apagaria nada.
+   */
+  private purgeIfDue(now: number): void {
+    if (this.retentionMs <= 0 || now - this.lastPurge < DAY_MS) return
+    this.lastPurge = now
+    try {
+      this.pruneOlderThan(this.retentionMs, now)
+      this.pruneEmailsOlderThan(EMAIL_RETENTION_MS, now)
+      this.db.prepare('DELETE FROM subscription WHERE active = 0').run()
+      this.db.prepare('DELETE FROM consent WHERE confirmed_at_ms IS NULL AND requested_at_ms < ?').run(now - CONFIRM_TTL_MS)
+    } catch (e) {
+      console.warn('[scan-store] expurgo falhou:', (e as Error).message)
     }
   }
+
   save(r: PassiveScanResult, opts: { genId?: () => string; now?: () => number } = {}): string {
     const id = (opts.genId ?? randomUUID)()
     const at = (opts.now ?? Date.now)()
     this.db.prepare('INSERT INTO scan (share_id, url, scanned_at_ms, result_json) VALUES (?, ?, ?, ?)')
       .run(id, r.url, at, JSON.stringify(r))
+    this.purgeIfDue(at)
     return id
   }
   getByShareId(id: string): PassiveScanResult | null {
@@ -79,6 +112,26 @@ export class SqliteScanStore {
       .get(url) as { share_id: string; result_json: string; scanned_at_ms: number } | undefined
     if (!row || now - row.scanned_at_ms > ttlMs) return null
     return { shareId: row.share_id, result: JSON.parse(row.result_json) as PassiveScanResult }
+  }
+
+  /** Scan conclusivo mais recente da URL — o único que serve de referência ou de nota pública. */
+  getLatestConclusive(url: string): { shareId: string; result: PassiveScanResult } | null {
+    return this.toEntry(this.db.prepare(
+      "SELECT share_id, result_json FROM scan WHERE url = ? AND json_extract(result_json, '$.grade') IS NOT NULL ORDER BY scanned_at_ms DESC LIMIT 1",
+    ).get(url))
+  }
+
+  /** Referência da assinatura: o scan que ela já conhece; sem ele, o último conclusivo da URL. */
+  getReference(sub: { url: string; lastNotifiedScanId: string | null }): { shareId: string; result: PassiveScanResult } | null {
+    const known = sub.lastNotifiedScanId
+      ? this.toEntry(this.db.prepare('SELECT share_id, result_json FROM scan WHERE share_id = ?').get(sub.lastNotifiedScanId))
+      : null
+    return known ?? this.getLatestConclusive(sub.url)
+  }
+
+  private toEntry(row: unknown): { shareId: string; result: PassiveScanResult } | null {
+    const r = row as { share_id: string; result_json: string } | undefined
+    return r ? { shareId: r.share_id, result: JSON.parse(r.result_json) as PassiveScanResult } : null
   }
 
   /** Remove scans mais antigos que `maxAgeMs`. Retorna quantas linhas saíram. */
@@ -107,9 +160,13 @@ export class SqliteScanStore {
   bump(name: string, opts: { now?: () => number } = {}): void {
     const at = (opts.now ?? Date.now)()
     const day = new Date(at).toISOString().slice(0, 10) // YYYY-MM-DD (UTC)
-    this.db.prepare(
-      'INSERT INTO metric (name, day, count) VALUES (?, ?, 1) ON CONFLICT(name, day) DO UPDATE SET count = count + 1',
-    ).run(name, day)
+    try {
+      this.db.prepare(
+        'INSERT INTO metric (name, day, count) VALUES (?, ?, 1) ON CONFLICT(name, day) DO UPDATE SET count = count + 1',
+      ).run(name, day)
+    } catch (e) {
+      console.warn('[scan-store] métrica perdida:', (e as Error).message) // contador nunca derruba página
+    }
   }
 
   /**
@@ -158,8 +215,41 @@ export class SqliteScanStore {
 
   // ── Monitoramento contínuo (opt-in explícito + opt-out 1-clique, LGPD) ──────────
   /**
+   * Registra o PEDIDO de assinatura e devolve o token de confirmação; nada é monitorado até
+   * o clique no e-mail. `null` = não enviar: já assina, ou o destinatário atingiu o limite.
+   */
+  requestSubscription(email: string, url: string, version: string, opts: { now?: () => number; genToken?: () => string } = {}): string | null {
+    const at = (opts.now ?? Date.now)()
+    const active = this.db.prepare('SELECT 1 FROM subscription WHERE email = ? AND url = ? AND active = 1').get(email, url)
+    const recent = this.db.prepare('SELECT COUNT(*) AS c FROM consent WHERE email = ? AND requested_at_ms > ?')
+      .get(email, at - DAY_MS) as { c: number }
+    if (active || recent.c >= MAX_REQUESTS_PER_EMAIL) return null
+    const token = (opts.genToken ?? randomUUID)()
+    this.db.prepare('INSERT INTO consent (token, email, url, version, requested_at_ms) VALUES (?, ?, ?, ?, ?)')
+      .run(token, email, url, version, at)
+    return token
+  }
+
+  /** Confirma o pedido (1 uso, 48h) e ativa a assinatura. `null` = link inválido, usado ou vencido. */
+  confirmSubscription(token: string, opts: { now?: () => number } = {}): { email: string; url: string; unsubToken: string } | null {
+    const at = (opts.now ?? Date.now)()
+    const row = this.db.prepare(
+      'UPDATE consent SET confirmed_at_ms = ? WHERE token = ? AND confirmed_at_ms IS NULL AND requested_at_ms > ? RETURNING email, url',
+    ).get(at, token, at - CONFIRM_TTL_MS) as { email: string; url: string } | undefined
+    if (!row) return null
+    // Já ativa: mantém o token, senão os links de cancelar já enviados param de funcionar.
+    const active = this.db.prepare('SELECT unsub_token AS t FROM subscription WHERE email = ? AND url = ? AND active = 1')
+      .get(row.email, row.url) as { t: string } | undefined
+    if (active) return { email: row.email, url: row.url, unsubToken: active.t }
+    const { id, token: unsubToken } = this.subscribe(row.email, row.url, opts)
+    const reference = this.getLatestConclusive(row.url)
+    if (reference) this.markNotified(id, reference.shareId)
+    return { email: row.email, url: row.url, unsubToken }
+  }
+
+  /**
    * Assina o monitoramento de uma URL. Consentimento é responsabilidade do chamador
-   * (a API só chama isto após o opt-in explícito). UPSERT por (email, url): re-assinar
+   * (em produção, só `confirmSubscription` chama isto). UPSERT por (email, url): re-assinar
    * reativa e renova o consentimento + token (o link de opt-out antigo deixa de valer).
    */
   subscribe(email: string, url: string, opts: { now?: () => number; genToken?: () => string } = {}): { id: number; token: string } {
@@ -175,10 +265,13 @@ export class SqliteScanStore {
     return { id: Number(row.id), token: row.unsub_token }
   }
 
-  /** Opt-out 1-clique: desativa a assinatura do token. `false` se o token não existe. */
+  /** Opt-out: APAGA a assinatura e o consentimento (não guarda e-mail de quem saiu). */
   unsubscribe(token: string): boolean {
-    const res = this.db.prepare('UPDATE subscription SET active = 0 WHERE unsub_token = ?').run(token)
-    return Number(res.changes ?? 0) > 0
+    const row = this.db.prepare('DELETE FROM subscription WHERE unsub_token = ? RETURNING email, url')
+      .get(token) as { email: string; url: string } | undefined
+    if (!row) return false
+    this.db.prepare('DELETE FROM consent WHERE email = ? AND url = ?').run(row.email, row.url)
+    return true
   }
 
   /** Assinaturas ATIVAS — o input do job de monitoramento. */
@@ -189,7 +282,7 @@ export class SqliteScanStore {
     return rows.map((r) => ({ ...r, id: Number(r.id) }))
   }
 
-  /** Marca o último scan notificado (evita re-alertar a mesma regressão). */
+  /** Avança a referência da assinatura (evita re-alertar a mesma regressão). */
   markNotified(id: number, shareId: string): void {
     this.db.prepare('UPDATE subscription SET last_notified_scan_id = ? WHERE id = ?').run(shareId, id)
   }

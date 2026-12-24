@@ -1,6 +1,6 @@
 import { lookup as dnsLookup } from 'node:dns'
 import { Agent, buildConnector } from 'undici'
-import { FractaHttpClient } from '@fracta/core'
+import { FractaHttpClient, type HttpResponse, type RequestOptions } from '@fracta/core'
 import { isBlockedIp, isBlockedPort } from './ssrf-guard.js'
 
 type LookupCb = (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void
@@ -70,4 +70,25 @@ export const MAX_BODY_BYTES = 2 * 1024 * 1024
 export function createSafeClient(allowPrivate = false): (url: string) => FractaHttpClient {
   const dispatcher = createSafeDispatcher(allowPrivate)
   return (url: string) => new FractaHttpClient(url, {}, { dispatcher, redirect: 'follow', maxBodyBytes: MAX_BODY_BYTES })
+}
+
+/**
+ * Cliente de UMA página. O `FractaHttpClient` concatena caminho à URL-base (certo para
+ * API, errado para página: `/app` viraria `/app/` e `/?a=1` viraria `/?a=1/`). Aqui `/` é a
+ * própria página e o resto resolve como um link nela. Todo request respeita o prazo do scan.
+ */
+export class PageClient extends FractaHttpClient {
+  constructor(private readonly page: URL, private readonly deadline: number, dispatcher: Agent) {
+    super(page.origin, {}, { dispatcher, redirect: 'follow', maxBodyBytes: MAX_BODY_BYTES })
+  }
+
+  override async request(path: string, options: RequestOptions = {}): Promise<HttpResponse> {
+    const left = this.deadline - Date.now()
+    if (left <= 0) throw new Error('prazo total do scan esgotado')
+    const target = path === '/' ? this.page : new URL(path, this.page)
+    return super.request(target.pathname + target.search, {
+      ...options,
+      timeoutMs: Math.min(options.timeoutMs ?? 10_000, left),
+    })
+  }
 }
