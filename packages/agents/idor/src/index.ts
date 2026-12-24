@@ -1,5 +1,8 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory, ScanDepth } from '@fracta/core'
-import { FractaHttpClient, stableFindingId } from '@fracta/core'
+import {
+  FractaHttpClient, SkippedCheck, stableFindingId, createFallbackDetector, describeBody, loginFailureReason,
+  type FallbackDetector,
+} from '@fracta/core'
 import { evaluateCrossTenant, type CrossTenantProbe } from './cross-tenant.js'
 
 const PATH_TEMPLATES = [
@@ -47,23 +50,22 @@ export class IdorAgent implements SecurityAgent {
       return findings
     }
 
-    let client: FractaHttpClient
-    try {
-      const { credentials, endpoint } = scope.target.auth
-      if (credentials?.email && credentials?.password && endpoint) {
-        const result = await FractaHttpClient.withJwt(
+    let client = new FractaHttpClient(scope.target.url)
+    const { credentials, endpoint } = scope.target.auth
+    if (credentials?.email && credentials?.password && endpoint) {
+      try {
+        client = (await FractaHttpClient.withJwt(
           scope.target.url, endpoint, { email: credentials.email, password: credentials.password }
-        )
-        client = result.client
-      } else {
-        client = new FractaHttpClient(scope.target.url)
+        )).client
+      } catch (err) {
+        // Seguir anônimo daria 401 em tudo e pareceria "sem IDOR".
+        throw new SkippedCheck(`login configurado falhou, IDOR não testado: ${loginFailureReason(err)}`, true)
       }
-    } catch {
-      client = new FractaHttpClient(scope.target.url)
     }
 
     const ids = getIdsForDepth(scope.depth)
     const ignore = scope.target.ignore ?? []
+    const isFallback = await createFallbackDetector(client, ignore)
 
     for (const template of PATH_TEMPLATES) {
       for (const id of ids) {
@@ -73,7 +75,7 @@ export class IdorAgent implements SecurityAgent {
         try {
           const res = await client.request(path, { timeoutMs: 5_000 })
 
-          if (res.status === 200 && res.raw.length > 10) {
+          if (res.status === 200 && res.raw.length > 10 && !isFallback(path, res)) {
             findings.push({
               id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `idor-direct-access:${path}`, location: path }),
               runId: scope.runId,
@@ -84,7 +86,7 @@ export class IdorAgent implements SecurityAgent {
               title: `IDOR — acesso direto por ID: ${path}`,
               description: `${path} retornou HTTP 200 com corpo não-vazio. Possível IDOR — recurso de ID ${id} acessível sem verificar propriedade.`,
               endpoint: path,
-              evidence: `GET ${path} → HTTP 200 (${res.raw.length} bytes)\n${res.raw.substring(0, 200)}`,
+              evidence: `GET ${path} → HTTP 200 (${describeBody(res.raw)})`,
               recommendation: `Sempre verifique que o recurso pertence ao usuário autenticado:\n\`\`\`typescript\n@Get(':id')\nasync findOne(@Param('id') id: string, @CurrentUser() user: User) {\n  const record = await this.service.findOne(id);\n  if (record.userId !== user.id) throw new ForbiddenException();\n  return record;\n}\n\`\`\``,
               references: [
                 'https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/',
@@ -113,7 +115,7 @@ export class IdorAgent implements SecurityAgent {
       }
     }
 
-    await this.testEnumeration(scope, client, findings, ignore)
+    await this.testEnumeration(scope, client, findings, ignore, isFallback)
     await this.testCrossTenant(scope, findings)
 
     return findings
@@ -146,22 +148,29 @@ export class IdorAgent implements SecurityAgent {
     } catch (e) {
       findings.push(this.crossTenantInfo(scope,
         'IDOR cross-tenant: inconclusivo (falha ao autenticar A ou B)',
-        `Não foi possível obter token de um dos tenants: ${e instanceof Error ? e.message : String(e)}. Confira credenciais/endpoint.`))
+        `Não foi possível obter token de um dos tenants: ${loginFailureReason(e)}. Confira credenciais/endpoint.`))
       return
     }
 
+    const isFallback = await createFallbackDetector(clientB)
     const probes: CrossTenantProbe[] = []
     for (const resource of ct.ownedResources) {
       let tenantBStatus = 0
       let tenantAStatus = 0
       let tenantABytes = 0
       let tenantABody: string | undefined
-      try { tenantBStatus = (await clientB.request(resource, { timeoutMs: 5_000 })).status } catch { /* B inacessível */ }
+      let tenantBFallback = false
+      let tenantAFallback = false
+      try {
+        const rb = await clientB.request(resource, { timeoutMs: 5_000 })
+        tenantBStatus = rb.status; tenantBFallback = isFallback(resource, rb)
+      } catch { /* B inacessível */ }
       try {
         const ra = await clientA.request(resource, { timeoutMs: 5_000 })
         tenantAStatus = ra.status; tenantABytes = ra.raw.length; tenantABody = ra.raw
-      } catch { /* A negado/timeout */ }
-      probes.push({ resource, tenantBStatus, tenantAStatus, tenantABytes, tenantABody })
+        tenantAFallback = isFallback(resource, ra)
+      } catch { /* sem resposta: fica 0 = inconclusivo */ }
+      probes.push({ resource, tenantBStatus, tenantAStatus, tenantABytes, tenantABody, tenantBFallback, tenantAFallback })
     }
 
     findings.push(...evaluateCrossTenant({ saas: scope.target.name, runId: scope.runId, probes }))
@@ -181,7 +190,8 @@ export class IdorAgent implements SecurityAgent {
     scope: ScanScope,
     client: FractaHttpClient,
     findings: Finding[],
-    ignore: string[]
+    ignore: string[],
+    isFallback: FallbackDetector
   ): Promise<void> {
     for (const basePath of ENUM_PATHS) {
       if (ignore.some(i => basePath.startsWith(i))) continue
@@ -189,8 +199,9 @@ export class IdorAgent implements SecurityAgent {
 
       for (let id = 1; id <= 5; id++) {
         try {
-          const res = await client.request(`${basePath}${id}`, { timeoutMs: 4_000 })
-          if (res.status === 200 && res.raw.length > 10) hits++
+          const path = `${basePath}${id}`
+          const res = await client.request(path, { timeoutMs: 4_000 })
+          if (res.status === 200 && res.raw.length > 10 && !isFallback(path, res)) hits++
         } catch { /* ignora */ }
       }
 

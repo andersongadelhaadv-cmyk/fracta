@@ -1,5 +1,8 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory, ScanDepth } from '@fracta/core'
-import { FractaHttpClient, stableFindingId } from '@fracta/core'
+import {
+  FractaHttpClient, SkippedCheck, stableFindingId, createFallbackDetector, describeBody, loginFailureReason,
+  type FallbackDetector,
+} from '@fracta/core'
 
 const ADMIN_PATHS = [
   '/api/admin', '/api/admin/users', '/api/admin/tenants',
@@ -30,10 +33,6 @@ function getIdsForDepth(depth: ScanDepth): Array<string | number> {
   return base
 }
 
-function shortBody(raw: string): string {
-  return raw.substring(0, 200).replace(/\s+/g, ' ').trim()
-}
-
 export class TenantAgent implements SecurityAgent {
   name = 'TENANT Agent'
   category: AgentCategory = 'security'
@@ -44,8 +43,9 @@ export class TenantAgent implements SecurityAgent {
     const findings: Finding[] = []
     const { target } = scope
 
-    let client: FractaHttpClient
+    let client = new FractaHttpClient(target.url)
     let authenticated = false
+    let loginFailure: string | undefined
 
     if (target.auth?.credentials?.email && target.auth?.credentials?.password && target.auth?.endpoint) {
       try {
@@ -56,14 +56,25 @@ export class TenantAgent implements SecurityAgent {
         )
         client = result.client
         authenticated = true
-      } catch {
-        client = new FractaHttpClient(target.url)
+      } catch (err) {
+        loginFailure = loginFailureReason(err)
       }
-    } else {
-      client = new FractaHttpClient(target.url)
     }
 
-    if (!authenticated) {
+    if (loginFailure) {
+      findings.push({
+        id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: 'tenant-login-failed' }),
+        runId: scope.runId,
+        agent: this.name,
+        category: this.category,
+        camada: this.category,
+        severity: 'info',
+        title: 'TENANT Agent — login configurado falhou: isolamento NÃO testado',
+        description: `Só a exposição sem autenticação foi verificada (${loginFailure}). Ausência de achado de isolamento não significa que há isolamento.`,
+        recommendation: 'Corrija auth.endpoint/auth.credentials no targets.yaml e rode de novo.',
+        createdAt: new Date(),
+      })
+    } else if (!authenticated) {
       findings.push({
         id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: 'tenant-auth-not-configured' }),
         runId: scope.runId,
@@ -79,11 +90,17 @@ export class TenantAgent implements SecurityAgent {
     }
 
     const ignore = target.ignore ?? []
+    const isFallback = await createFallbackDetector(client, ignore)
 
-    await this.probeAdminPaths(scope, client, findings, ignore, authenticated)
-    await this.probeTenantPaths(scope, client, findings, ignore)
+    await this.probeAdminPaths(scope, client, findings, ignore, authenticated, isFallback)
+    await this.probeTenantPaths(scope, client, findings, ignore, isFallback)
     if (authenticated) {
-      await this.probeHeaderInjection(scope, client, findings, ignore)
+      await this.probeHeaderInjection(scope, client, findings, ignore, isFallback)
+    }
+
+    // Login configurado que falha não pode terminar como check "ok" sem nada encontrado.
+    if (loginFailure && findings.every(f => f.severity === 'info')) {
+      throw new SkippedCheck(`login configurado falhou, isolamento de tenant não testado: ${loginFailure}`, true)
     }
 
     return findings
@@ -94,13 +111,14 @@ export class TenantAgent implements SecurityAgent {
     client: FractaHttpClient,
     findings: Finding[],
     ignore: string[],
-    authenticated: boolean
+    authenticated: boolean,
+    isFallback: FallbackDetector
   ): Promise<void> {
     for (const path of [...ADMIN_PATHS, ...TENANT_LIST_PATHS]) {
       if (ignore.some(i => path.startsWith(i))) continue
       try {
         const res = await client.request(path, { timeoutMs: 5_000 })
-        if (res.status === 200 && res.raw.length > 10) {
+        if (res.status === 200 && res.raw.length > 10 && !isFallback(path, res)) {
           const severity = authenticated ? 'critical' : 'high'
           findings.push({
             id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `admin-route-exposed:${path}`, location: path }),
@@ -114,7 +132,7 @@ export class TenantAgent implements SecurityAgent {
               ? `${path} retornou HTTP 200 com um token de usuário comum. Endpoints administrativos não devem ser acessíveis sem checagem de role.`
               : `${path} retornou HTTP 200 sem autenticação. Listagem de tenants/orgs/admin não deveria ser pública.`,
             endpoint: path,
-            evidence: `GET ${path} → HTTP 200 (${res.raw.length} bytes)\n${shortBody(res.raw)}`,
+            evidence: `GET ${path} → HTTP 200 (${describeBody(res.raw)})`,
             recommendation: 'Proteja rotas administrativas com guard de role e nunca exponha listagens globais de tenants:\n```typescript\n@UseGuards(JwtAuthGuard, RolesGuard)\n@Roles(\'admin\')\n@Get(\'admin/users\')\nlistAll() { ... }\n```',
             references: [
               'https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/',
@@ -131,7 +149,8 @@ export class TenantAgent implements SecurityAgent {
     scope: ScanScope,
     client: FractaHttpClient,
     findings: Finding[],
-    ignore: string[]
+    ignore: string[],
+    isFallback: FallbackDetector
   ): Promise<void> {
     const ids = getIdsForDepth(scope.depth)
 
@@ -143,7 +162,7 @@ export class TenantAgent implements SecurityAgent {
         if (ignore.some(i => path.startsWith(i))) continue
         try {
           const res = await client.request(path, { timeoutMs: 5_000 })
-          if (res.status === 200 && res.raw.length > 10) {
+          if (res.status === 200 && res.raw.length > 10 && !isFallback(path, res)) {
             hits++
             samples.push(`${path} → 200 (${res.raw.length} bytes)`)
           }
@@ -177,7 +196,8 @@ export class TenantAgent implements SecurityAgent {
     scope: ScanScope,
     client: FractaHttpClient,
     findings: Finding[],
-    ignore: string[]
+    ignore: string[],
+    isFallback: FallbackDetector
   ): Promise<void> {
     const candidatePaths = ['/api/me', '/api/profile', '/api/account', '/api/user', '/me', '/profile']
 
@@ -188,6 +208,7 @@ export class TenantAgent implements SecurityAgent {
       let baselineLen = 0
       try {
         const baseline = await client.request(path, { timeoutMs: 4_000 })
+        if (isFallback(path, baseline)) continue
         baselineStatus = baseline.status
         baselineLen = baseline.raw.length
       } catch { continue }
