@@ -48,7 +48,8 @@
   "pnpm": {
     "overrides": {
       "hono": "^4.12.27",
-      "cross-spawn@^7": "^7.1.0"
+      "cross-spawn@^7": "^7.1.0",
+      "js-yaml@^3": "^3.15.2"
     }
   }
 }
