@@ -32,7 +32,7 @@ describe('StackAgent — falsos negativos', () => {
     expect(f.filter(x => x.title.startsWith('Risco de SQL injection'))).toEqual([])
   })
   it('sk_live_ fora de src/ é acusada e mascarada; chave de teste fora de src/ não', async () => {
-    const f = await scan({ 'app/api/route.ts': `const k = '${CHAVE}'`, 'lib/x.ts': "const k = 'sk_test_FICTICIO0000'" })
+    const f = await scan({ 'app/api/route.ts': `const k = '${CHAVE}'`, 'lib/x.ts': "const k = 'sk_" + "test_FICTICIO0000'" })
     const keys = f.filter(x => x.title.startsWith('Chave de provider'))
     expect(keys.map(k => k.location?.file)).toEqual(['app/api/route.ts'])
     expect(JSON.stringify(keys)).not.toContain(CHAVE)

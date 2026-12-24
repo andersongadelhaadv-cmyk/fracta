@@ -1,0 +1,3 @@
+# Falsos positivos conferidos, um por linha (commit:arquivo:regra:linha). Nunca use para segredo real.
+# Chave de teste FICTÍCIA, digitada à mão no teste que prova que o STACK Agent ignora chaves de teste.
+3804424f87cf1d7d25b4340a09a3a825ac8d8eee:packages/agents/stack/src/__tests__/stack-falsos-negativos.test.ts:stripe-access-token:35
