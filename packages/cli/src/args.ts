@@ -1,4 +1,6 @@
 import { parseArgs } from 'util'
+import { ConfigError, parseSeverities, SEVERITIES } from '@fracta/core'
+import type { Severity } from '@fracta/core'
 
 /**
  * Opções da CLI, isoladas aqui para serem testáveis sem spawnar o processo.
@@ -62,4 +64,13 @@ export function parseCliArgs(argv: string[]): ParsedArgs {
     }
     throw e
   }
+}
+
+/** `--fail-on critical,HIGH` → severidades válidas. Lista vazia ou nome errado é erro, nunca "não falha". */
+export function parseFailOn(value: string): Severity[] {
+  const parts = value.split(',').map(v => v.trim()).filter(Boolean)
+  if (parts.length === 0) {
+    throw new ConfigError(`--fail-on vazio. Informe ao menos uma severidade: ${SEVERITIES.join(', ')}.`)
+  }
+  return parseSeverities(parts, '--fail-on')
 }
