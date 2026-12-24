@@ -22,9 +22,13 @@ export interface SemgrepRawResult {
 export type SemgrepOutcome =
   | { kind: 'skip'; reason: string }
   | { kind: 'error'; reason: string }
-  | { kind: 'findings'; results: SemgrepRawResult[] }
+  /** `partial` = há resultado, mas parte da análise falhou (vira ressalva no relatório). */
+  | { kind: 'findings'; results: SemgrepRawResult[]; partial?: string }
 
-export type SemgrepScanner = (repoPath: string, timeoutMs: number) => Promise<SemgrepRawResult[]>
+export type SemgrepScanner = (
+  repoPath: string,
+  timeoutMs: number,
+) => Promise<SemgrepRawResult[] | { results: SemgrepRawResult[]; partial?: string }>
 
 /** Assinaturas de "binário não encontrado" (pt-BR/en, Windows/POSIX) — igual ao gitleaks. */
 function looksLikeMissingBinary(stderr: string): boolean {
@@ -34,7 +38,8 @@ function looksLikeMissingBinary(stderr: string): boolean {
 /**
  * Decisão PURA sobre a saída do semgrep (testável sem o binário). Regra do #8:
  * binário ausente → skip honesto (nunca "limpo"); saída ininteligível com erro →
- * error visível; JSON válido → findings (mesmo vazio = limpo de verdade).
+ * error visível; JSON válido → findings (mesmo vazio = limpo de verdade), desde que o
+ * semgrep não tenha relatado falha: exit code fora de 0/1 ou `errors[]` de nível error.
  */
 export function interpretSemgrep(input: { code: number | null; stdout: string; stderr: string }): SemgrepOutcome {
   const { code, stdout, stderr } = input
@@ -44,12 +49,23 @@ export function interpretSemgrep(input: { code: number | null; stdout: string; s
   const trimmed = stdout.trim()
   if (trimmed.startsWith('{')) {
     try {
-      const parsed = JSON.parse(trimmed) as { results?: SemgrepRawResult[] }
-      if (Array.isArray(parsed.results)) return { kind: 'findings', results: parsed.results }
+      const parsed = JSON.parse(trimmed) as {
+        results?: SemgrepRawResult[]
+        errors?: Array<{ level?: string; message?: string }>
+      }
+      if (Array.isArray(parsed.results)) {
+        const { results } = parsed
+        const errors = parsed.errors ?? []
+        const failed = (code !== 0 && code !== 1) || errors.some(e => e.level === 'error')
+        if (!failed && errors.length === 0) return { kind: 'findings', results }
+        const detail = `code ${code}${errors.length ? `, ${errors.length} erro(s): ${(errors[0].message ?? '').slice(0, 200)}` : ''}`
+        // Falha sem resultado não é "limpo"; com resultado, entrega o que achou e avisa.
+        if (failed && results.length === 0) return { kind: 'error', reason: `semgrep não concluiu a análise (${detail})` }
+        return { kind: 'findings', results, partial: detail }
+      }
     } catch { /* cai no tratamento de erro abaixo */ }
   }
-  // Sem JSON parseável: code 0 = limpo; qualquer outro = anomalia visível (nunca falso-verde).
-  if (code === 0) return { kind: 'findings', results: [] }
+  // Com --json o semgrep sempre imprime JSON: sem ele, nem code 0 prova que houve análise.
   return { kind: 'error', reason: `semgrep terminou com code ${code} e saída não-parseável: ${(stderr || stdout).slice(0, 200)}` }
 }
 
@@ -130,13 +146,13 @@ export const defaultSemgrepScan: SemgrepScanner = async (repoPath, timeoutMs) =>
     // ENOENT (ausente) e timeout (semgrep lento no Windows) → SKIP honesto, NUNCA
     // trava/erra o scan inteiro. Em CI/Linux o core rápido roda em segundos.
     const reason = semgrepSkipReasonFor(err)
-    if (reason) throw new SkippedCheck(reason)
+    if (reason) throw new SkippedCheck(reason, true)
     throw err
   }
   const outcome = interpretSemgrep({ code, stdout, stderr })
-  if (outcome.kind === 'skip') throw new SkippedCheck(outcome.reason)
+  if (outcome.kind === 'skip') throw new SkippedCheck(outcome.reason, true)
   if (outcome.kind === 'error') throw new Error(outcome.reason)
-  return outcome.results
+  return outcome
 }
 
 /**
@@ -160,7 +176,23 @@ export class SemgrepAgent implements SecurityAgent {
     if (!repoPath) {
       throw new SkippedCheck('sem repoPath — SEMGREP Agent precisa do repositório local')
     }
-    const results = await this.scan(repoPath, this.timeoutMs)
-    return mapSemgrepFindings({ saas: scope.target.name, runId: scope.runId, results })
+    const out = await this.scan(repoPath, this.timeoutMs)
+    const { results, partial } = Array.isArray(out) ? { results: out, partial: undefined } : out
+    const findings = mapSemgrepFindings({ saas: scope.target.name, runId: scope.runId, results })
+    if (partial) {
+      findings.push({
+        id: stableFindingId({ saas: scope.target.name, camada: 'code', rule: 'semgrep-partial' }),
+        runId: scope.runId,
+        agent: this.name,
+        category: this.category,
+        camada: this.category,
+        severity: 'info',
+        title: 'semgrep analisou o repositório só em parte',
+        description: `Parte dos arquivos ou regras falhou (${partial}). Ausência de achado neles não significa que estão seguros.`,
+        recommendation: 'Rode `semgrep scan` localmente para ver o que falhou.',
+        createdAt: new Date(),
+      })
+    }
+    return findings
   }
 }
