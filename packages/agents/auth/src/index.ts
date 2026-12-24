@@ -1,5 +1,5 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory } from '@fracta/core'
-import { FractaHttpClient, stableFindingId } from '@fracta/core'
+import { FractaHttpClient, stableFindingId, createFallbackDetector, type FallbackDetector } from '@fracta/core'
 
 const COMMON_ENDPOINTS = [
   '/api/users', '/api/admin', '/api/dashboard', '/api/reports',
@@ -7,6 +7,9 @@ const COMMON_ENDPOINTS = [
   '/api/subscriptions', '/api/billing', '/admin', '/api/v1/users',
   '/api/v2/users', '/api/me', '/api/profile',
 ]
+
+/** Status com que um login recusa uma credencial inválida. */
+const LOGIN_REJECTED = new Set([400, 401, 403, 422])
 
 function makeAlgNoneJwt(): string {
   const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url')
@@ -34,15 +37,17 @@ export class AuthAgent implements SecurityAgent {
     const findings: Finding[] = []
     const client = new FractaHttpClient(scope.target.url)
 
-    await this.testUnauthenticatedAccess(scope, client, findings)
-    await this.testMalformedTokens(scope, client, findings)
+    const isFallback = await createFallbackDetector(client, scope.target.ignore)
+
+    await this.testUnauthenticatedAccess(scope, client, findings, isFallback)
+    await this.testMalformedTokens(scope, client, findings, isFallback)
     await this.testRateLimit(scope, findings)
 
     return findings
   }
 
   private async testUnauthenticatedAccess(
-    scope: ScanScope, client: FractaHttpClient, findings: Finding[]
+    scope: ScanScope, client: FractaHttpClient, findings: Finding[], isFallback: FallbackDetector
   ): Promise<void> {
     const ignore = scope.target.ignore ?? []
 
@@ -50,7 +55,7 @@ export class AuthAgent implements SecurityAgent {
       if (ignore.some(i => endpoint.startsWith(i))) continue
       try {
         const res = await client.request(endpoint, { timeoutMs: 5_000 })
-        if (res.status === 200 && res.raw.length > 10) {
+        if (res.status === 200 && res.raw.length > 10 && !isFallback(endpoint, res)) {
           findings.push({
             id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `unauth-access:${endpoint}`, location: endpoint }),
             runId: scope.runId,
@@ -72,7 +77,7 @@ export class AuthAgent implements SecurityAgent {
   }
 
   private async testMalformedTokens(
-    scope: ScanScope, client: FractaHttpClient, findings: Finding[]
+    scope: ScanScope, client: FractaHttpClient, findings: Finding[], isFallback: FallbackDetector
   ): Promise<void> {
     const testEndpoints = COMMON_ENDPOINTS.slice(0, 5)
     const ignore = scope.target.ignore ?? []
@@ -85,7 +90,7 @@ export class AuthAgent implements SecurityAgent {
             headers: { Authorization: token },
             timeoutMs: 5_000,
           })
-          if (res.status === 200 && res.raw.length > 10) {
+          if (res.status === 200 && res.raw.length > 10 && !isFallback(endpoint, res)) {
             findings.push({
               id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `malformed-token-accepted:${endpoint}`, location: endpoint }),
               runId: scope.runId,
@@ -138,8 +143,26 @@ export class AuthAgent implements SecurityAgent {
 
     const results = await Promise.all(requests)
     const rateLimited = results.filter(r => r?.status === 429).length
+    // Só dá para acusar falta de limite se quem respondeu foi mesmo um login recusando
+    // a credencial; 404, 5xx e timeout não dizem nada sobre rate limit.
+    const loginRejections = results.filter(r => r && LOGIN_REJECTED.has(r.status)).length
 
-    if (rateLimited < 2) {
+    if (rateLimited < 2 && loginRejections < 5) {
+      const statuses = [...new Set(results.map(r => (r ? `HTTP ${r.status}` : 'sem resposta')))].join(', ')
+      findings.push({
+        id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: 'rate-limit-inconclusive', location: authEndpoint }),
+        runId: scope.runId,
+        agent: this.name,
+        category: this.category,
+        camada: this.category,
+        severity: 'info',
+        title: 'Rate limit não testado — auth.endpoint não respondeu como login',
+        description: `${authEndpoint} não se comportou como um login recusando credencial inválida (respostas: ${statuses}). Não é possível afirmar se há proteção contra brute force.`,
+        endpoint: authEndpoint,
+        recommendation: 'Confira se auth.endpoint no targets.yaml aponta para a rota de login (POST) e rode de novo.',
+        createdAt: new Date(),
+      })
+    } else if (rateLimited < 2) {
       findings.push({
         id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `brute-force:${authEndpoint}`, location: authEndpoint }),
         runId: scope.runId,
