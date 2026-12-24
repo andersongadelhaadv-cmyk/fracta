@@ -8,7 +8,8 @@ import { Footer } from '@/components/Footer'
 import { CopyBlock } from '@/components/CopyBlock'
 import { MCP_INSTALL_CMD } from '@/lib/config'
 
-export default function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ url?: string | string[] }> }) {
+  const { url } = await searchParams
   return (
     <main className="relative">
       {/* nav */}
@@ -29,7 +30,7 @@ export default function Home() {
               <span className="text-text"> não</span> conseguimos verificar.
             </p>
             <div className="mt-8 max-w-xl">
-              <ScanForm autoFocus />
+              <ScanForm autoFocus initialUrl={typeof url === 'string' ? url.slice(0, 2048) : ''} />
             </div>
             <p className="mt-5 text-sm text-muted">
               <span className="font-mono font-medium text-accent">100% grátis</span>{' '}
@@ -105,7 +106,7 @@ export default function Home() {
             <h3 className="font-mono text-xs uppercase tracking-wide text-[var(--grade-a)]">medimos</h3>
             <ul className="mt-4 space-y-3 text-sm text-muted">
               <li><span className="text-text">Security headers</span> — HSTS, X-Content-Type-Options, X-Frame-Options, Referrer/Permissions-Policy, CORS.</li>
-              <li><span className="text-text">TLS / HTTPS</span> — o alvo força HTTPS e responde com TLS válido.</li>
+              <li><span className="text-text">TLS / HTTPS</span> — o site usa HTTPS, leva o HTTP para HTTPS e tem certificado válido.</li>
               <li><span className="text-text">Flags de cookie</span> — Secure, HttpOnly, SameSite nos <code className="font-mono text-xs">Set-Cookie</code>.</li>
               <li><span className="text-text">LGPD-lite (beta)</span> — <span className="text-text">lemos a sua Política de Privacidade</span> e conferimos os itens do Art. 9º (encarregado, base legal, direitos do titular, retenção, transferência internacional), além de rastreadores de terceiros e cookies não-essenciais. Determinístico, sem IA.</li>
             </ul>
@@ -114,7 +115,7 @@ export default function Home() {
             <h3 className="font-mono text-xs uppercase tracking-wide text-[var(--sev-high)]">não medimos</h3>
             <ul className="mt-4 space-y-3 text-sm text-muted">
               <li><span className="text-text">Nada de ataque ativo</span> — sem IDOR, SQLi, brute-force. Rodar isso contra uma URL de terceiro é invadir, não auditar.</li>
-              <li><span className="text-text">Sem login</span> — só a superfície pública. O que está atrás de auth é CLI, com prova de propriedade.</li>
+              <li><span className="text-text">Sem login</span> — só a superfície pública. O que está atrás de auth é CLI, só em alvos que você declara como seus.</li>
               <li><span className="text-text">Sem “100% seguro”</span> — passivo vê uma fatia. Um A aqui é um bom sinal, não um certificado.</li>
               <li><span className="text-text">Ausência de achado ≠ seguro</span> — se um check não roda, ele aparece como <span className="text-faint">não verificado</span>.</li>
             </ul>
@@ -138,7 +139,7 @@ export default function Home() {
             </div>
             <div className="rounded-md border border-border bg-surface p-5">
               <p className="font-mono text-sm text-accent">precisão medida</p>
-              <p className="mt-2 text-sm leading-relaxed text-muted">Não é um scanner que grita. Cada regra é aferida contra <span className="text-text">repositórios reais</span> e o falso-positivo é cortado na fonte — um achado <span className="text-text">alto</span> é um achado real, não ruído pra você aprender a ignorar.</p>
+              <p className="mt-2 text-sm leading-relaxed text-muted">As regras de CSP e cookie passam por <span className="text-text">casos rotulados a cada mudança</span>, e o benchmark é público, com o que ainda erramos. Achou um falso positivo? Abra uma issue: ele vira caso de teste.</p>
             </div>
             <div className="rounded-md border border-border bg-surface p-5">
               <p className="font-mono text-sm text-accent">origem verificável</p>
@@ -163,8 +164,7 @@ export default function Home() {
             <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
               Não auditamos só a superfície dos outros. Rodamos a auditoria <span className="text-text">completa de LGPD</span> —
               as <span className="text-text">16 dimensões</span> da lei (bases legais, transferência internacional, retenção,
-              encarregado, governança) — <span className="text-text">em nós mesmos</span>. Resultado: <span className="text-text">adequado em 100%</span>,
-              com ROPA, plano de incidentes e TIA arquivados.{' '}
+              encarregado, governança) — <span className="text-text">em nós mesmos</span>, e corrigimos o que ela aponta.{' '}
               <a href="/privacidade" className="text-accent hover:underline">Nossa Política de Privacidade →</a>
             </p>
           </div>

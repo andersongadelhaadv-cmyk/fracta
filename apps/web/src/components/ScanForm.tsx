@@ -7,8 +7,8 @@ import { ReportView } from './ReportView'
 
 type ScanResponse = { shareId?: string; result?: PassiveScanResult; error?: string }
 
-export function ScanForm({ autoFocus = false }: { autoFocus?: boolean }) {
-  const [url, setUrl] = useState('')
+export function ScanForm({ autoFocus = false, initialUrl = '' }: { autoFocus?: boolean; initialUrl?: string }) {
+  const [url, setUrl] = useState(initialUrl)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [inline, setInline] = useState<PassiveScanResult | null>(null)

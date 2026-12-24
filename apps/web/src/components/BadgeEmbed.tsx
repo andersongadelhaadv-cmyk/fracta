@@ -33,8 +33,8 @@ export function BadgeEmbed({ shareId, grade }: { shareId: string; grade: ScanGra
     <div className="rounded-md border border-border bg-surface p-6">
       <h2 className="font-mono text-xs uppercase tracking-wide text-muted">exiba seu badge</h2>
       <p className="mt-1 text-sm text-muted">
-        Mostre a nota no seu site ou README. O badge sempre reflete o último resultado
-        e leva de volta ao relatório completo.
+        Mostre a nota no seu site ou README. O badge acompanha a análise mais recente deste
+        endereço. O relatório e o badge expiram cerca de 90 dias depois desta análise.
       </p>
       <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}

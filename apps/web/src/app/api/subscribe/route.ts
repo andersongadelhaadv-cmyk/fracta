@@ -1,48 +1,44 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { validateScanUrl, SsrfError, formatWelcomeEmail } from '@fracta/web-scan'
+import { validateScanUrl, withoutSecrets, SsrfError, formatConfirmEmail } from '@fracta/web-scan'
 import { getStore } from '@/lib/scan-store'
-import { sendEmail } from '@/lib/mailer'
+import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
 import { rateLimiter } from '@/lib/rate-limit'
 import { getClientIp } from '@/lib/client-ip'
+import { readJsonObject } from '@/lib/read-json'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+/** Versão do texto de consentimento do `MonitorOptIn`. Mudou o texto, muda a versão. */
+const CONSENT_VERSION = 'monitor-2026-12'
 
 /**
- * POST /api/subscribe — opt-in EXPLÍCITO ao monitoramento contínuo de uma URL.
- * LGPD: exige `consent === true` (finalidade limitada: alerta de regressão). A URL passa
- * pelo mesmo SSRF-guard do scan (só alvos públicos). O opt-out é 1-clique (link no e-mail).
+ * POST /api/subscribe — PEDE o monitoramento de uma URL. Só vira assinatura quando o dono
+ * do e-mail confirma pelo link (double opt-in): sem isso, qualquer um inscreveria terceiros
+ * e o consentimento não seria comprovável (LGPD art. 8º, §2º). A resposta é a mesma para
+ * e-mail novo, já inscrito ou no limite, para não revelar quem assina.
  */
 export async function POST(req: NextRequest) {
-  const ip = getClientIp(req)
-  if (!rateLimiter.check(`subscribe:${ip}`).allowed) {
+  if (!rateLimiter.check(`subscribe:${getClientIp(req)}`).allowed) {
     return NextResponse.json({ error: 'Muitos envios. Tente novamente em instantes.' }, { status: 429 })
   }
 
-  let body: { email?: unknown; url?: unknown; consent?: unknown }
-  try {
-    body = await req.json()
-  } catch {
-    return NextResponse.json({ error: 'Corpo inválido.' }, { status: 400 })
-  }
-
-  const email = typeof body.email === 'string' ? body.email.trim() : ''
+  const body = await readJsonObject(req)
+  if (!body) return NextResponse.json({ error: 'Corpo inválido.' }, { status: 400 })
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
   const rawUrl = typeof body.url === 'string' ? body.url.trim() : ''
-  const consent = body.consent === true
-
   if (!EMAIL_RE.test(email) || email.length > 254) {
     return NextResponse.json({ error: 'E-mail inválido.' }, { status: 400 })
   }
-  if (!consent) {
+  if (body.consent !== true) {
     return NextResponse.json({ error: 'É preciso consentir com o monitoramento para assinar.' }, { status: 400 })
   }
 
   let url: string
   try {
-    url = (await validateScanUrl(rawUrl)).toString()
+    url = withoutSecrets(await validateScanUrl(rawUrl))
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof SsrfError ? `Recusado: ${e.message}.` : 'URL inválida.' },
@@ -51,25 +47,18 @@ export async function POST(req: NextRequest) {
   }
 
   const store = getStore()
-  if (store) {
-    try {
-      const { token } = store.subscribe(email, url)
-      store.bump('monitor_subscribe')
-      // Boas-vindas/confirmação (best-effort; dry-run só loga). Falha de envio não derruba a assinatura.
-      const welcome = formatWelcomeEmail({
-        url,
-        unsubUrl: `${SITE_URL}/api/unsubscribe?token=${encodeURIComponent(token)}`,
-        headerSrc: `${SITE_URL}/email/monitor-welcome.png`,
-      })
-      if (process.env.MONITOR_DRY_RUN !== '0') {
-        console.log(`[subscribe][dry-run] welcome p/ ${email}`)
-      } else {
-        try { await sendEmail(email, welcome) } catch (e) { console.warn('[fracta-web] welcome falhou:', (e as Error).message) }
-      }
-    } catch (e) {
-      console.warn('[fracta-web] falha ao assinar monitoramento:', (e as Error).message)
-    }
+  if (!store || !emailEnabled()) {
+    return NextResponse.json({ error: 'O monitoramento está indisponível no momento. Tente mais tarde.' }, { status: 503 })
   }
-  // Degradação graciosa: mesmo sem store, não bloqueamos o usuário.
+  try {
+    const token = store.requestSubscription(email, url, CONSENT_VERSION)
+    if (token) {
+      const confirmUrl = `${SITE_URL}/api/subscribe/confirm?token=${encodeURIComponent(token)}`
+      await sendEmail(email, formatConfirmEmail({ url, confirmUrl }))
+    }
+  } catch (e) {
+    console.warn('[fracta-web] pedido de monitoramento falhou:', (e as Error).message)
+    return NextResponse.json({ error: 'Não foi possível enviar a confirmação. Tente novamente.' }, { status: 502 })
+  }
   return NextResponse.json({ ok: true }, { status: 200 })
 }

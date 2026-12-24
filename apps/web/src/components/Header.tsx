@@ -1,11 +1,12 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { Wordmark } from '@/components/Wordmark'
 import { REPO_URL } from '@/lib/config'
 
 const NAV_LINKS = [
-  { href: '#medimos', label: 'o que medimos' },
+  { href: '/#medimos', label: 'o que medimos' },
   { href: '/mcp', label: 'editor & CLI' },
   { href: '/blog', label: 'blog' },
 ] as const
@@ -16,14 +17,14 @@ export function Header() {
   return (
     <header className="relative mx-auto max-w-content px-5 py-5">
       <div className="flex items-center justify-between gap-4">
-        <Wordmark className="text-base" />
+        <Link href="/" aria-label="Fracta — início"><Wordmark className="text-base" /></Link>
 
         {/* desktop nav */}
         <nav className="hidden items-center gap-5 text-sm text-muted md:flex">
           {NAV_LINKS.map((l) => (
-            <a key={l.href} href={l.href} className="hover:text-text">
+            <Link key={l.href} href={l.href} className="hover:text-text">
               {l.label}
-            </a>
+            </Link>
           ))}
           <a
             href={REPO_URL}
@@ -68,14 +69,14 @@ export function Header() {
           className="mt-4 flex flex-col border-t border-border pt-2 text-sm md:hidden"
         >
           {NAV_LINKS.map((l) => (
-            <a
+            <Link
               key={l.href}
               href={l.href}
               onClick={() => setOpen(false)}
               className="py-2.5 text-muted hover:text-text"
             >
               {l.label}
-            </a>
+            </Link>
           ))}
           <a
             href={REPO_URL}

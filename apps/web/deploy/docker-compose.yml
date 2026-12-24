@@ -17,3 +17,13 @@ services:
       - PORT=3850
       - HOSTNAME=0.0.0.0
       - FRACTA_WEB_DB=/data/fracta-web.db
+      # Valores no `.env` ao lado deste arquivo, na VPS (nunca no repositório). Sem eles o
+      # monitoramento fica desligado: a rota responde 404 e nenhum e-mail sai.
+      - MONITOR_TOKEN=${MONITOR_TOKEN:-}
+      - MONITOR_DRY_RUN=${MONITOR_DRY_RUN:-1}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - MONITOR_FROM=${MONITOR_FROM:-}
+      - FRACTA_METRICS_TOKEN=${FRACTA_METRICS_TOKEN:-}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200

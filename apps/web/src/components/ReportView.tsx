@@ -15,7 +15,7 @@ function host(url: string): string {
 export function ReportView({ result, shareId }: { result: PassiveScanResult; shareId?: string }) {
   const findings = sortBySeverity(result.findings)
   const counts = severityCounts(result.findings)
-  const date = new Date(result.scannedAt).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' })
+  const date = new Date(result.scannedAt).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Sao_Paulo' })
 
   return (
     <article className="mx-auto w-full max-w-content">
@@ -23,7 +23,8 @@ export function ReportView({ result, shareId }: { result: PassiveScanResult; sha
         <div className="min-w-0">
           <p className="font-mono text-xs uppercase tracking-wide text-faint">relatório passivo</p>
           <h1 className="mt-1 truncate font-mono text-lg text-text">{host(result.url)}</h1>
-          <p className="mt-1 text-xs text-muted">analisado em {date}</p>
+          <p className="mt-1 text-xs text-muted">analisado em {date} (horário de Brasília)</p>
+          {result.finalUrl && <p className="mt-1 break-all text-xs text-muted">O site redirecionou: a nota é de <span className="font-mono text-text">{result.finalUrl}</span></p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {counts.length === 0 && result.verdict === 'ok' && (
               <span className="rounded px-2 py-1 font-mono text-xs text-[var(--grade-a)]" style={{ border: '1px solid var(--grade-a)33' }}>

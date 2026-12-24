@@ -11,7 +11,7 @@
   --border-strong: #2b3038;
   --text: #e7e9ec;
   --muted: #8b9299;
-  --faint: #5b636b;
+  --faint: #7a828a;
 
   /* Acento de marca — ÚNICO, disciplinado (ciano-instrumento). NÃO é roxo/rosa. */
   --accent: #3ad6cf;
@@ -24,14 +24,14 @@
   --grade-d: #fb923c;
   --grade-e: #f87171;
   --grade-f: #ef4444;
-  --grade-na: #5b636b;
+  --grade-na: #7a828a;
 
   /* Severidade de finding */
   --sev-critical: #ef4444;
   --sev-high: #fb923c;
   --sev-medium: #facc15;
   --sev-low: #8b9299;
-  --sev-info: #5b636b;
+  --sev-info: #7a828a;
 }
 
 * {

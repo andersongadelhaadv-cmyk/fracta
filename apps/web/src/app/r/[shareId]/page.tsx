@@ -24,6 +24,8 @@ export async function generateMetadata({ params }: { params: Promise<{ shareId: 
   const title = `${grade} · ${host}`
   return {
     title,
+    // Quem tem o link lê; buscador não lista falhas de site de terceiro.
+    robots: { index: false, follow: false },
     description: `Relatório passivo de segurança e LGPD de ${host} pelo Fracta.`,
     openGraph: {
       title: `${title} · Fracta`,

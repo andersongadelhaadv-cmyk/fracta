@@ -10,7 +10,7 @@ function host(url: string): string {
 /**
  * Opt-in REAL ao monitoramento contínuo de um alvo (no relatório). Consentimento
  * explícito (checkbox) → POST /api/subscribe. Alerta por e-mail só em regressão;
- * opt-out 1-clique. Substitui a antiga captura de waitlist na página de resultado.
+ * só começa depois da confirmação pelo link enviado; cancelamento a qualquer momento.
  */
 export function MonitorOptIn({ url }: { url: string }) {
   const [email, setEmail] = useState('')
@@ -53,9 +53,9 @@ export function MonitorOptIn({ url }: { url: string }) {
 
   if (done) {
     return (
-      <div className="rounded-md border border-[var(--grade-a)]/30 bg-surface px-4 py-3 text-sm text-text">
-        <span className="font-mono text-xs uppercase tracking-wide text-[var(--grade-a)]">monitorando</span>{' '}
-        Vamos re-escanear <span className="font-mono text-accent">{host(url)}</span> e te avisar por e-mail <span className="text-text">se a segurança piorar</span>. Sem spam; opt-out num clique.
+      <div className="rounded-md border border-[var(--grade-a)]/30 bg-surface px-4 py-3 text-sm text-text" role="status">
+        <span className="font-mono text-xs uppercase tracking-wide text-[var(--grade-a)]">falta confirmar</span>{' '}
+        Enviamos um link para <span className="font-mono text-accent">{email.trim()}</span>. O monitoramento de {host(url)} começa quando você confirmar (o link vale 48 horas).
       </div>
     )
   }
@@ -81,16 +81,16 @@ export function MonitorOptIn({ url }: { url: string }) {
           disabled={loading}
           className="rounded-md border border-border-strong px-4 py-2 text-sm text-text hover:border-accent hover:text-accent disabled:opacity-50"
         >
-          {loading ? 'Assinando…' : 'Monitorar'}
+          {loading ? 'Enviando…' : 'Monitorar'}
         </button>
       </form>
       <label className="mt-3 flex items-start gap-2 text-[13px] leading-relaxed text-muted">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
-        <span>Autorizo o Fracta a me enviar e-mail <span className="text-text">apenas sobre regressões de segurança deste site</span>. Sem marketing, sem spam — cancelo num clique (LGPD).</span>
+        <span>Autorizo o Fracta a me enviar e-mail <span className="text-text">apenas sobre regressões de segurança deste site</span>. Sem marketing, sem spam — cancelo quando quiser (LGPD).</span>
       </label>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--sev-high)]">{error}</p>}
       <p className="mt-2 font-mono text-[11px] text-faint">
-        Finalidade limitada · opt-out 1-clique · veja a{' '}
+        Finalidade limitada · confirmação por e-mail · veja a{' '}
         <Link href="/privacidade" className="underline hover:text-accent">Política de Privacidade</Link>.
       </p>
     </div>

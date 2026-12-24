@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { Wordmark } from '@/components/Wordmark'
+import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { ScanForm } from '@/components/ScanForm'
 import { getAllSlugs, getPostBySlug } from '@/lib/blog'
@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 function fmtDate(iso: string): string {
   try {
-    return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })
+    return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' })
   } catch {
     return iso
   }
@@ -76,13 +76,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     <main className="relative min-h-screen">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
-      <header className="mx-auto flex max-w-content items-center justify-between px-5 py-5">
-        <Link href="/"><Wordmark className="text-base" /></Link>
-        <nav className="flex items-center gap-5 text-sm text-muted">
-          <Link href="/blog" className="hover:text-text">blog</Link>
-          <Link href="/" className="font-mono text-xs text-accent hover:underline">analisar um site →</Link>
-        </nav>
-      </header>
+      <Header />
 
       <article className="mx-auto max-w-2xl px-5 py-10">
         {/* breadcrumb */}
