@@ -3,6 +3,7 @@ import type { PassiveScanResult } from '@fracta/web-scan'
 const CHECK_LABEL: Record<string, string> = {
   'security-headers': 'Headers de segurança',
   https: 'HTTPS e certificado',
+  'http-redirect': 'Redirecionamento de HTTP para HTTPS',
   'cookies+lgpd': 'Cookies e sinais de LGPD',
   'email-dns': 'Proteção de e-mail (SPF, DMARC, DKIM)',
 }

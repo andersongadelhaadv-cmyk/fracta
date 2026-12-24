@@ -61,6 +61,17 @@ describe('monitor: nenhum alerta é inventado', () => {
     expect(await h.run(res('F', [f('hsts')]))).toEqual(['a@x.com'])
   })
 
+  it('check que falha numa semana e volta na outra não alerta', async () => {
+    const dns = (status: 'ok' | 'skipped', r: PassiveScanResult) => ({ ...r, checks: [{ name: 'headers', status: 'ok' as const }, { name: 'dns', status }] })
+    const h = harness(['a@x.com'])
+    await h.run(dns('ok', res('C', [f('spf')])))
+    expect(await h.run(dns('skipped', res('B')))).toEqual([])
+    expect(await h.run(dns('ok', res('C', [f('spf')])))).toEqual([])
+    // piora real no meio da falha é avisada uma vez, e a volta do check não repete
+    expect(await h.run(dns('skipped', res('D', [f('hsts')])))).toEqual(['a@x.com'])
+    expect(await h.run(dns('ok', res('E', [f('hsts'), f('spf')])))).toEqual([])
+  })
+
   it('achado info novo não é regressão', () => {
     expect(diffScans(res('A'), res('A', [f('x', 'info')])).regressed).toBe(false)
   })

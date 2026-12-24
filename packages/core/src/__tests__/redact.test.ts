@@ -74,6 +74,10 @@ describe('createFallbackDetector', () => {
     expect(isFallback('/api/users', res('[{"cpf":"x"}]'))).toBe(false)
     expect(isFallback('/admin', res(html + 'x'.repeat(500), 'text/html'))).toBe(false)
   })
+  it('PHP: JSON servido como text/html continua sendo dado, não página', async () => {
+    const isFallback = await createFallbackDetector(client(() => res('<h1>Not Found</h1>', 'text/html', 404)))
+    expect(isFallback('/api/users', res('[{"id":1,"nome":"Fulano"}]', 'text/html; charset=UTF-8'))).toBe(false)
+  })
   it('API que responde 200 com o mesmo erro para tudo é coringa, mesmo ecoando a rota', async () => {
     const isFallback = await createFallbackDetector(client(p => res(`{"erro":"sem rota ${p}"}`)))
     expect(isFallback('/api/users', res('{"erro":"sem rota /api/users"}'))).toBe(true)

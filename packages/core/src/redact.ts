@@ -59,9 +59,14 @@ export function loginFailureReason(err: unknown): string {
 
 type Body = Pick<HttpResponse, 'status' | 'headers' | 'raw'>
 
+/**
+ * É uma PÁGINA? Decide pelo corpo: `text/html` é o padrão do PHP, e uma API que faz
+ * `echo json_encode(...)` sem declarar o tipo devolve dado real com esse content-type.
+ */
 export function isHtmlResponse(res: Pick<HttpResponse, 'headers' | 'raw'>): boolean {
-  return /text\/html|application\/xhtml/i.test(res.headers['content-type'] ?? '')
-    || /^\s*<(?:!doctype html|html)\b/i.test(res.raw.slice(0, 200))
+  const start = res.raw.slice(0, 200)
+  return /^\s*<(?:!doctype html|html)\b/i.test(start)
+    || (/text\/html|application\/xhtml/i.test(res.headers['content-type'] ?? '') && /^\s*</.test(start))
 }
 
 /** Decide se a resposta de `path` é só o "coringa" do servidor, e não um recurso real. */

@@ -1,5 +1,5 @@
 import type { PassiveScanResult } from './types.js'
-import { diffScans, type ScanDiff } from './diff.js'
+import { coversChecks, diffScans, type ScanDiff } from './diff.js'
 
 /**
  * Motor de monitoramento contínuo (#4): re-escaneia cada URL assinada, compara com a
@@ -78,6 +78,11 @@ async function checkUrl(deps: MonitorDeps, url: string, subs: MonitorSubscriptio
         deps.markNotified(sub.id, reference!.shareId)
         continue
       }
+    } else if (reference && reference.result.engine === current.engine && !coversChecks(current, reference.result)) {
+      // Scan parcial (ex.: DNS fora do ar) não vira referência: na volta do check, o que ele
+      // sempre achou pareceria piora.
+      deps.markNotified(sub.id, reference.shareId)
+      continue
     }
     deps.markNotified(sub.id, shareId)
   }

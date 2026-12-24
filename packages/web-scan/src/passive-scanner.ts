@@ -50,6 +50,7 @@ export class PassiveScanner {
     let headersRan = false
     let contentRan = false
     let httpsRan = false
+    let redirectRan = false
     let finalUrl: string | undefined
     let detectedStack: string[] = []
 
@@ -87,9 +88,11 @@ export class PassiveScanner {
         findings.push(...(await new HeadersAgent({ createClient: () => page }).run(scope)))
         headersRan = true
         if (!allowPrivate) {
-          const plainHttp = final.protocol === 'http:' ? { kind: 'no-https' as const } : await this.httpProblem(final, deadline, dispatcher)
-          if (plainHttp) findings.push(httpsFinding(plainHttp, final.hostname, runId))
           httpsRan = true
+          if (final.protocol === 'http:') findings.push(httpsFinding({ kind: 'no-https' }, final.hostname, runId))
+          const plainHttp = await this.checkPlainHttp(final, deadline, dispatcher)
+          redirectRan = plainHttp !== 'unknown'
+          if (plainHttp === 'open' && final.protocol === 'https:') findings.push(httpsFinding({ kind: 'no-redirect' }, final.hostname, runId))
         }
       }
     } catch (e) {
@@ -109,6 +112,7 @@ export class PassiveScanner {
     const checks: ScanCheck[] = [
       { name: 'security-headers', status: headersRan ? 'ok' : 'skipped' },
       { name: 'https', status: httpsRan ? 'ok' : 'skipped' },
+      { name: 'http-redirect', status: redirectRan ? 'ok' : 'skipped' },
       { name: 'cookies+lgpd', status: contentRan ? 'ok' : 'skipped' },
       { name: 'email-dns', status: dnsRan ? 'ok' : 'skipped' },
     ]
@@ -139,13 +143,13 @@ export class PassiveScanner {
     return { target: { name: saas, url: url.toString(), stack }, depth: 'quick', agents: [agent], runId, startedAt: new Date() }
   }
 
-  /** A porta 80 leva para HTTPS? Porta fechada também serve: não há tráfego sem criptografia. */
-  private async httpProblem(site: URL, deadline: number, dispatcher: Agent): Promise<{ kind: 'no-redirect' } | null> {
+  /** A porta 80 entrega página sem criptografia? Fechada também é seguro; sem resposta, não se sabe. */
+  private async checkPlainHttp(site: URL, deadline: number, dispatcher: Agent): Promise<'open' | 'safe' | 'unknown'> {
     try {
       const res = await new PageClient(new URL(`http://${site.hostname}/`), deadline, dispatcher).request('/', { timeoutMs: 4000 })
-      return res.status < 400 && res.url?.startsWith('http://') ? { kind: 'no-redirect' } : null
-    } catch {
-      return null
+      return res.status < 400 && res.url?.startsWith('http://') ? 'open' : 'safe'
+    } catch (e) {
+      return (e as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED' ? 'safe' : 'unknown'
     }
   }
 

@@ -2,7 +2,7 @@ import type { Finding } from '@fracta/core'
 import { stableFindingId } from '@fracta/core'
 
 /** Falhas de certificado que o cliente TLS do Node reporta em `error.cause.code`. */
-const CERT_ERROR = /^(CERT_|ERR_TLS_CERT_|DEPTH_ZERO_SELF_SIGNED|SELF_SIGNED_CERT|UNABLE_TO_(GET|VERIFY)_|ERR_SSL_)/
+const CERT_ERROR = /^(CERT_|ERR_TLS_CERT_|DEPTH_ZERO_SELF_SIGNED|SELF_SIGNED_CERT|UNABLE_TO_(GET|VERIFY)_)/
 
 /** Código da falha de TLS, ou `null` se o erro é de outra natureza (rede, DNS, prazo). */
 export function tlsErrorCode(error: unknown): string | null {
