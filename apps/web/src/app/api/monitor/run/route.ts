@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { runMonitor, formatAlertEmail, PassiveScanner, type ScanDiff } from '@fracta/web-scan'
+import { hasBearer } from '@/lib/bearer'
 import { getStore } from '@/lib/scan-store'
 import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
@@ -14,19 +15,8 @@ export const dynamic = 'force-dynamic'
  *
  * Dry-run por PADRÃO: sem `MONITOR_DRY_RUN=0` + `RESEND_API_KEY` + `MONITOR_FROM`, só conta.
  */
-function tokenOk(req: NextRequest): boolean {
-  const expected = process.env.MONITOR_TOKEN
-  if (!expected) return false
-  const auth = req.headers.get('authorization') ?? ''
-  const got = auth.startsWith('Bearer ') ? auth.slice(7) : ''
-  if (got.length !== expected.length) return false
-  let diff = 0
-  for (let i = 0; i < expected.length; i++) diff |= got.charCodeAt(i) ^ expected.charCodeAt(i)
-  return diff === 0
-}
-
 export async function POST(req: NextRequest) {
-  if (!tokenOk(req)) return Response.json({ error: 'Not found' }, { status: 404 })
+  if (!hasBearer(req, process.env.MONITOR_TOKEN)) return Response.json({ error: 'Not found' }, { status: 404 })
 
   // Test-send (token-gated): prova o pipe REAL (formatAlertEmail + Resend) sem depender de
   // uma regressão espontânea. `{ "test": "voce@dominio" }` → manda 1 alerta de amostra.

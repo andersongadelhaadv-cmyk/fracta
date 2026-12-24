@@ -1,11 +1,20 @@
 import type { Finding } from '@fracta/core'
 import { stableFindingId } from '@fracta/core'
 
+/**
+ * Nome do cookie para EXIBIR. O alvo escolhe esse texto, que chega a relatórios e a LLMs
+ * (via MCP): fora do alfabeto do RFC 6265 vira `?`, e nome longo é cortado.
+ */
+function cookieName(raw: string): string {
+  const name = raw.split(/[=;]/)[0].trim().replace(/[^\w!#$%&'*+.^`|~-]/g, '?').slice(0, 64)
+  return name || '(sem nome)'
+}
+
 /** Analisa headers Set-Cookie (passivo). Cookie sem Secure/HttpOnly/SameSite → finding low. */
 export function findCookieIssues(setCookies: string[], saas: string, runId: string): Finding[] {
   const out: Finding[] = []
   for (const raw of setCookies) {
-    const name = raw.split('=')[0]?.trim() ?? '(sem nome)'
+    const name = cookieName(raw)
     // Atributos vêm após o 1º ';'. Parse por atributo evita falso-negativo quando
     // o VALOR do cookie contém a palavra "secure" (ex.: session=secure-token).
     const attrs = raw.split(';').slice(1).map((s) => s.trim().toLowerCase())

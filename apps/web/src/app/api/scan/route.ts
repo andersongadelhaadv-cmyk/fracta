@@ -9,6 +9,10 @@ import { readJsonObject } from '@/lib/read-json'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+/** Teto do processo: impede usar o Fracta como refletor de tráfego e protege a memória. */
+const MAX_CONCURRENT_SCANS = 10
+let inFlight = 0
+
 /**
  * POST /api/scan — fluxo: rate-limit por IP → SSRF guard → cache por URL →
  * PassiveScanner (HEADERS+cookies+LGPD-lite, transporte SSRF-safe) → store.
@@ -66,13 +70,19 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  if (inFlight >= MAX_CONCURRENT_SCANS) {
+    return NextResponse.json({ error: 'Muitas análises ao mesmo tempo. Tente de novo em instantes.' }, { status: 503, headers: { 'Retry-After': '10' } })
+  }
   let result: PassiveScanResult
+  inFlight++
   try {
     result = await new PassiveScanner().scan(normalized)
   } catch {
     // Pós-validação o scanner não deveria lançar (alvo inacessível vira inconclusive);
     // qualquer erro inesperado é honesto e genérico — nunca afirmamos "seguro" nem vazamos stack.
     return NextResponse.json({ error: 'Não foi possível concluir a análise. Tente novamente.' }, { status: 502 })
+  } finally {
+    inFlight--
   }
 
   // Persiste (gera shareId). Se o store estiver indisponível, retorna inline.
