@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { windowsSpawnSpec, type SpawnSpec } from './win-spawn.js'
 
 export interface CommandResult {
   stdout: string
@@ -27,10 +28,17 @@ export type CommandRunner = (
  */
 export const runCommand: CommandRunner = (command, args, opts = {}) => {
   return new Promise<CommandResult>((resolve, reject) => {
-    const child = spawn(command, args, {
+    // Nunca `shell: true`: args podem trazer caminho do usuário (ver windowsSpawnSpec).
+    const spec: SpawnSpec | null = process.platform === 'win32'
+      ? windowsSpawnSpec(command, args)
+      : { file: command, args }
+    if (!spec) {
+      reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' }))
+      return
+    }
+    const child = spawn(spec.file, spec.args, {
       cwd: opts.cwd,
-      // No Windows, npm/gitleaks são .cmd e exigem shell para resolver no PATH.
-      shell: process.platform === 'win32',
+      windowsVerbatimArguments: spec.windowsVerbatimArguments,
     })
 
     let stdout = ''
