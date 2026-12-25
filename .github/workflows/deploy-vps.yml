@@ -1,8 +1,10 @@
 name: Deploy to VPS
 
+# SÓ MANUAL desde 25/12/2026 (decisão do dono). Este job instala dependências de terceiros
+# como root na primeira VPS da frota (VPS_HOST), que outros SaaS usam: uma dependência
+# adulterada alcançaria todos. O site não depende dele (deploy-web.yml, WEB_VPS_HOST).
+# Antes de religar no push: buildar no Actions e enviar o pacote pronto, com usuário restrito.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 
 concurrency:
