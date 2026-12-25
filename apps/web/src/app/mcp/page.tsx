@@ -228,11 +228,13 @@ export default function McpPage() {
             Mesmo motor, sem instalar nada global — o <code className="font-mono text-xs text-text">npx</code> resolve. Ideal pra rodar no CI (falha o build se achar algo crítico).
           </p>
           <div className="mt-6 max-w-2xl space-y-3">
+            <CopyBlock text="npx fractascan url https://meusaas.com.br" />
             <CopyBlock text="npx fractascan verify https://meusaas.com.br" />
             <CopyBlock text="npx fractascan scan --target meu-saas --fail-on critical,high" />
             <CopyBlock text="npx fractascan docs --docs-path ./" />
           </div>
           <p className="mt-4 text-sm text-muted">
+            <code className="font-mono text-xs text-accent">url</code> dá a nota A–F sem configuração.{' '}
             <code className="font-mono text-xs text-accent">verify</code> precisa de um browser (é <span className="text-text">opt-in</span>, pra manter o resto leve): instale junto — <code className="font-mono text-xs text-text">npm i -g fractascan playwright-core</code> — e use o Chrome do sistema, ou <code className="font-mono text-xs text-text">npx playwright install chromium</code>.
             {' '}<code className="font-mono text-xs text-accent">scan</code> lê o <code className="font-mono text-xs text-text">targets.yaml</code>.{' '}
             <a {...ext} href={`${REPO_URL}#readme`} className="text-accent hover:underline">docs completas no GitHub ↗</a>

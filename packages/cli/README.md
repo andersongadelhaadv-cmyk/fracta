@@ -5,6 +5,9 @@ Auditor de segurança + LGPD multi-agente para SaaS — **determinístico** (reg
 ## Uso
 
 ```bash
+# qualquer site público, sem configuração: nota A–F, achados e correções
+npx fractascan url https://example.com
+
 # scan de um alvo do targets.yaml (aponte para STAGING, nunca prod)
 npx fractascan scan --config ./targets.yaml --target meu-saas --depth full
 
@@ -12,11 +15,11 @@ npx fractascan scan --config ./targets.yaml --target meu-saas --depth full
 npm i -g fractascan && fracta scan --config ./targets.yaml --target meu-saas
 ```
 
-**Código de saída:** `0` só com veredito `passed`. Achado que reprova, veredito inconclusivo (alvo fora do ar, check com erro, nenhum check concluído) e erro de configuração saem `1`. Nome de agente ou severidade desconhecidos são erro. `verify` e `verify-csp` também saem `1` quando inconclusivos.
+**Código de saída:** `0` só com veredito `passed`. Achado que reprova, veredito inconclusivo (alvo fora do ar, check com erro, nenhum check concluído) e erro de configuração saem `1`; `url` e `verify` sem endereço saem `2`. No `url`, use `--fail-on` para escolher o que reprova e `--json` para ler o resultado em script. Nome de agente ou severidade desconhecidos são erro. `verify` e `verify-csp` também saem `1` quando inconclusivos.
 
 Requer Node 20+. Modelo de `targets.yaml` e docs completos no repositório.
 
-- **Scan passivo de uma URL, zero setup:** https://fracta.pro
+- **No navegador ou por API, sem instalar:** https://fracta.pro · https://fracta.pro/docs/api
 - **MCP (Claude Code/Cursor):** `fractascan-mcp`
 - **Repositório / docs:** https://github.com/andersongadelhaadv-cmyk/fracta
 

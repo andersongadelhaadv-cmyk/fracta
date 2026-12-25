@@ -1,7 +1,7 @@
 {
   "name": "fractascan",
-  "version": "0.4.0",
-  "description": "Fracta — auditor de segurança + LGPD multi-agente e determinístico para SaaS (DAST + SAST, relatório A–F). CLI: fracta scan.",
+  "version": "0.5.0",
+  "description": "Fracta — deterministic security and LGPD (Brazilian privacy law) scanner for websites and SaaS. Try: npx fractascan url https://example.com",
   "license": "MIT",
   "author": "Anderson Gadelha",
   "homepage": "https://github.com/andersongadelhaadv-cmyk/fracta#readme",
@@ -19,7 +19,10 @@
     "security",
     "scanner",
     "lgpd",
-    "owasp"
+    "owasp",
+    "security-headers",
+    "csp",
+    "website-security"
   ],
   "type": "module",
   "main": "dist/index.js",
@@ -42,6 +45,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "undici": "^6.29.2",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
@@ -67,6 +71,7 @@
     "@fracta/skill-supabase": "workspace:*",
     "@fracta/store": "workspace:*",
     "@fracta/verify": "workspace:*",
+    "@fracta/web-scan": "workspace:*",
     "@types/node": "*",
     "tsup": "*",
     "typescript": "*"

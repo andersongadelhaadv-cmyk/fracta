@@ -18,6 +18,7 @@ export const CLI_OPTIONS = {
   'no-llm': { type: 'boolean', default: false },
   'fail-on': { type: 'string', default: 'critical,high' },
   'docs-path': { type: 'string', default: './' },
+  json: { type: 'boolean', default: false },
   force: { type: 'boolean', default: false },
   verbose: { type: 'boolean', short: 'v', default: false },
   version: { type: 'boolean', short: 'V', default: false },

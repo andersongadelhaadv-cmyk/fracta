@@ -111,7 +111,7 @@ export default function ApiDocs() {
 
         <Section title="Regras de uso">
           <ul className="list-disc space-y-2 pl-5">
-            <li>Só enviamos requisições passivas, como as de um navegador, mas analise sites seus ou que você tenha motivo legítimo para avaliar.</li>
+            <li>Só lemos páginas públicas, com poucas requisições, mas analise sites seus ou que você tenha motivo legítimo para avaliar.</li>
             <li>Todo relatório pode ser lido por quem tiver o link. Não mande URLs com dados pessoais.</li>
             <li>Nota A não garante que o site é seguro nem que cumpre a LGPD. Isto não é pentest nem parecer jurídico.</li>
             <li>O serviço é gratuito e sem garantia de disponibilidade. Campos novos podem aparecer na v1; mudança que quebre quem já usa vira v2.</li>
