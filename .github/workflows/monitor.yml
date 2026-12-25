@@ -14,6 +14,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Disparar /api/monitor/run
         run: |
@@ -21,6 +22,6 @@ jobs:
           code=$(curl -sS -o /tmp/out.json -w "%{http_code}" -X POST https://fracta.pro/api/monitor/run \
             -H "Authorization: Bearer ${{ secrets.MONITOR_TOKEN }}")
           echo "HTTP $code"
-          cat /tmp/out.json
-          echo
-          test "$code" = "200"
+          # Log PÚBLICO: só contagens. A resposta inteira já trouxe e-mail de assinante.
+          test "$code" = "200" || { echo "::error::monitor respondeu HTTP $code"; exit 1; }
+          jq -c '{dryRun, checked, regressed, sent}' /tmp/out.json

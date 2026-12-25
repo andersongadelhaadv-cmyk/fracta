@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Wordmark } from '@/components/Wordmark'
+import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { CopyBlock } from '@/components/CopyBlock'
 import { TerminalDemo } from '@/components/TerminalDemo'
@@ -46,15 +46,7 @@ function ToolCard({ name, desc, intrusive }: { name: string; desc: string; intru
 export default function McpPage() {
   return (
     <main className="relative">
-      {/* header */}
-      <header className="mx-auto flex max-w-content items-center justify-between px-5 py-5">
-        <Link href="/"><Wordmark className="text-base" /></Link>
-        <nav className="flex items-center gap-5 text-sm text-muted">
-          <Link href="/#medimos" className="hover:text-text">o que medimos</Link>
-          <Link href="/blog" className="hover:text-text">blog</Link>
-          <Link href="/" className="font-mono text-xs text-accent hover:underline">analisar um site →</Link>
-        </nav>
-      </header>
+      <Header />
 
       {/* hero */}
       <section className="relative overflow-hidden border-b border-border">
@@ -82,7 +74,7 @@ export default function McpPage() {
           <h2 className="font-mono text-xs uppercase tracking-wide text-muted">comece em 3 passos</h2>
 
           {/* passo 1 */}
-          <div className="mt-8 grid gap-4 md:grid-cols-[auto_1fr] md:gap-6">
+          <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[auto_minmax(0,1fr)] md:gap-6">
             <div className="font-mono text-2xl text-accent-dim">1</div>
             <div>
               <p className="text-text">Instale no Claude Code (um comando):</p>
@@ -135,7 +127,7 @@ export default function McpPage() {
           </div>
 
           {/* passo 2 */}
-          <div className="mt-10 grid gap-4 md:grid-cols-[auto_1fr] md:gap-6">
+          <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[auto_minmax(0,1fr)] md:gap-6">
             <div className="font-mono text-2xl text-accent-dim">2</div>
             <div>
               <p className="text-text">Peça em português. Exemplos:</p>
@@ -149,7 +141,7 @@ export default function McpPage() {
           </div>
 
           {/* passo 3 */}
-          <div className="mt-10 grid gap-4 md:grid-cols-[auto_1fr] md:gap-6">
+          <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[auto_minmax(0,1fr)] md:gap-6">
             <div className="font-mono text-2xl text-accent-dim">3</div>
             <div>
               <p className="text-text">

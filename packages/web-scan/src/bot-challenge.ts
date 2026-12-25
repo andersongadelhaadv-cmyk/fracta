@@ -1,3 +1,5 @@
+import { stripHtml } from './html-text.js'
+
 export interface ChallengeResult {
   challenged: boolean
   vendor: string | null
@@ -33,6 +35,10 @@ export function detectBotChallenge(
   if (server.includes('cloudflare') && (status === 403 || status === 503 || status === 429) && CF_BODY.test(b)) {
     return { challenged: true, vendor: 'Cloudflare' }
   }
+
+  // Uma página de verdade pode CITAR esses fornecedores (blog, script de terceiro). O desafio
+  // é uma casca: resposta de bloqueio ou página sem conteúdo.
+  if (![403, 429, 503].includes(status) && stripHtml(b).length > 500) return { challenged: false, vendor: null }
 
   // Outros bot-managers comuns (best-effort, marcadores conhecidos).
   if (/incapsula|_incap_|visid_incap|imperva/i.test(b) || server.includes('incapsula')) {

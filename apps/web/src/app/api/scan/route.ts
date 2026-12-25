@@ -1,12 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { PassiveScanner, validateScanUrl, SsrfError, type PassiveScanResult } from '@fracta/web-scan'
+import { PassiveScanner, validateScanUrl, SsrfError, type PassiveScanResult, withoutSecrets } from '@fracta/web-scan'
 import { getStore } from '@/lib/scan-store'
 import { rateLimiter } from '@/lib/rate-limit'
 import { getClientIp } from '@/lib/client-ip'
 import { CACHE_TTL_MS } from '@/lib/config'
+import { readJsonObject } from '@/lib/read-json'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+
+/** Teto do processo: impede usar o Fracta como refletor de tráfego e protege a memória. */
+const MAX_CONCURRENT_SCANS = 10
+let inFlight = 0
 
 /**
  * POST /api/scan — fluxo: rate-limit por IP → SSRF guard → cache por URL →
@@ -14,10 +19,8 @@ export const dynamic = 'force-dynamic'
  * Honestidade: alvo inacessível volta `inconclusive` com nota null (nunca verde).
  */
 export async function POST(req: NextRequest) {
-  let body: { url?: unknown }
-  try {
-    body = await req.json()
-  } catch {
+  const body = await readJsonObject(req)
+  if (!body) {
     return NextResponse.json({ error: 'Corpo inválido (esperado JSON com { url }).' }, { status: 400 })
   }
 
@@ -50,13 +53,14 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ error: 'URL inválida.' }, { status: 400 })
   }
-  const normalized = validated.toString()
+  const normalized = withoutSecrets(validated)
 
   const store = getStore()
 
   // Cache por URL — reusa o resultado E o shareId existente (sem mintar nova linha).
   const cached = store?.getCachedEntry(normalized, CACHE_TTL_MS) ?? null
-  if (cached) {
+  // Inconclusivo não é reusado: o alvo pode ter voltado ao ar.
+  if (cached?.result.grade) {
     // Medição agregada: um scan foi servido (mesmo via cache) — evento, não pessoa.
     store?.bump('scan')
     store?.bump(`grade_${cached.result.grade ?? 'NA'}`)
@@ -66,18 +70,30 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  if (inFlight >= MAX_CONCURRENT_SCANS) {
+    return NextResponse.json({ error: 'Muitas análises ao mesmo tempo. Tente de novo em instantes.' }, { status: 503, headers: { 'Retry-After': '10' } })
+  }
   let result: PassiveScanResult
+  inFlight++
   try {
     result = await new PassiveScanner().scan(normalized)
   } catch {
     // Pós-validação o scanner não deveria lançar (alvo inacessível vira inconclusive);
     // qualquer erro inesperado é honesto e genérico — nunca afirmamos "seguro" nem vazamos stack.
     return NextResponse.json({ error: 'Não foi possível concluir a análise. Tente novamente.' }, { status: 502 })
+  } finally {
+    inFlight--
   }
 
   // Persiste (gera shareId). Se o store estiver indisponível, retorna inline.
   if (store) {
-    const shareId = store.save(result)
+    let shareId: string
+    try {
+      shareId = store.save(result)
+    } catch (e) {
+      console.warn('[fracta-web] scan não persistido:', (e as Error).message)
+      return NextResponse.json({ result }, { status: 200 })
+    }
     store.bump('scan')
     store.bump(`grade_${result.grade ?? 'NA'}`)
     return NextResponse.json({ shareId, grade: result.grade, verdict: result.verdict }, { status: 200 })

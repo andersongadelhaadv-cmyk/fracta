@@ -1,5 +1,5 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory } from '@fracta/core'
-import { FractaHttpClient, stableFindingId } from '@fracta/core'
+import { FractaHttpClient, stableFindingId, describeBody, isHtmlResponse } from '@fracta/core'
 
 const COMMON_TABLES = [
   'users', 'profiles', 'accounts', 'customers',
@@ -59,7 +59,7 @@ export class SupabaseSkill implements SecurityAgent {
 
     try {
       const res = await client.request(path, { timeoutMs: 4_000 })
-      if (res.status === 200 && res.raw.length > 10) {
+      if (res.status === 200 && res.raw.length > 10 && !isHtmlResponse(res)) {
         findings.push({
           id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `supabase-rest-root:${path}`, location: path }),
           runId: scope.runId,
@@ -70,7 +70,7 @@ export class SupabaseSkill implements SecurityAgent {
           title: `Supabase REST root acessível sem chave: ${path}`,
           description: `${path} respondeu 200 sem header apikey/Authorization. O REST root expõe a estrutura de tabelas e prepara IDOR e enumeração.`,
           endpoint: path,
-          evidence: `GET ${path} → HTTP 200 (${res.raw.length} bytes)\n${res.raw.substring(0, 200).replace(/\s+/g, ' ').trim()}`,
+          evidence: `GET ${path} → HTTP 200 (${describeBody(res.raw)})`,
           recommendation: 'Coloque um WAF/edge function rejeitando requests sem apikey, ou use Supabase próximo ao banco com Row Level Security ativada em TODAS as tabelas — RLS off + REST público = banco aberto.',
           references: [
             'https://supabase.com/docs/guides/database/postgres/row-level-security',
@@ -97,7 +97,7 @@ export class SupabaseSkill implements SecurityAgent {
           body: { prefix: '', limit: 5 },
           timeoutMs: 4_000,
         })
-        if (res.status === 200 && res.raw.length > 5 && !looksLikeSupabaseError(res.raw)) {
+        if (res.status === 200 && res.raw.length > 5 && !isHtmlResponse(res) && !looksLikeSupabaseError(res.raw)) {
           findings.push({
             id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `supabase-storage-list:${bucket}`, location: path }),
             runId: scope.runId,
@@ -108,7 +108,7 @@ export class SupabaseSkill implements SecurityAgent {
             title: `Bucket Storage listável sem auth: ${bucket}`,
             description: `POST em ${path} retornou listagem (HTTP 200, ${res.raw.length} bytes) sem credenciais. Bucket "${bucket}" permite enumeração de objetos por qualquer um.`,
             endpoint: path,
-            evidence: `POST ${path} → HTTP 200\n${res.raw.substring(0, 200).replace(/\s+/g, ' ').trim()}`,
+            evidence: `POST ${path} → HTTP 200 (${describeBody(res.raw)})`,
             recommendation: 'Restrinja listagem em buckets públicos — apenas o GET direto a um path conhecido deve ser permitido:\n```sql\ncreate policy "no public listing" on storage.objects\n  for select using (auth.role() = \'authenticated\');\n```',
             references: ['https://supabase.com/docs/guides/storage/security/access-control'],
             createdAt: new Date(),
@@ -150,7 +150,7 @@ export class SupabaseSkill implements SecurityAgent {
               title: `RLS off — tabela "${table}" lida com anon key`,
               description: `GET ${path} retornou ${data.length} linhas usando apenas a anon key. A tabela "${table}" está com Row Level Security desativada ou com policy permissiva — qualquer cliente do frontend (e qualquer atacante) lê esses dados.`,
               endpoint: path,
-              evidence: `GET ${path} → 200, ${data.length} rows\n${res.raw.substring(0, 200).replace(/\s+/g, ' ').trim()}`,
+              evidence: `GET ${path} → 200, ${data.length} rows (${describeBody(res.raw)})`,
               recommendation: 'Habilite RLS e crie policies por user:\n```sql\nalter table public.' + table + ' enable row level security;\ncreate policy "user reads own row" on public.' + table + '\n  for select using (auth.uid() = user_id);\n```',
               references: [
                 'https://supabase.com/docs/guides/database/postgres/row-level-security',

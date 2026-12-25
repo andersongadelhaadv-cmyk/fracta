@@ -1,8 +1,9 @@
 import type { Finding } from '@fracta/core'
 import { analyzeCspCoverage, type ScriptTag, type CspViolation } from './csp-coverage.js'
-import { assertPublicHost, isRequestHostAllowed } from './ssrf.js'
+import { assertPublicHost } from './ssrf.js'
+import { openGuardedPage } from './guarded-page.js'
 import { BrowserUnavailableError } from './errors.js'
-import { launchWithFallback, defaultLoader, type BrowserLoader } from './verifier.js'
+import { launchWithFallback, defaultLoader, type BrowserLoader, type PageLike } from './verifier.js'
 
 export interface CspCoverageReport {
   url: string
@@ -17,20 +18,12 @@ export interface CspCoverageReport {
   verifiedAt: string
 }
 
-/** Casca de browser mínima que capta violação (via init script) + o CSP do doc. */
-interface CspPage {
+/** O que esta verificação usa além da casca comum: init script, para ouvir as violações. */
+interface CspPage extends PageLike {
   addInitScript(script: string): Promise<void>
-  route(pattern: string, handler: (route: {
-    request(): { url(): string }
-    continue(): Promise<void>
-    abort(): Promise<void>
-    fetch(opts?: { maxRedirects?: number }): Promise<{ status(): number; headers(): Record<string, string> }>
-    fulfill(opts: { response: { status(): number; headers(): Record<string, string> } }): Promise<void>
-  }) => unknown): Promise<void>
-  goto(url: string, opts: { waitUntil: 'networkidle'; timeout: number }): Promise<unknown>
-  url(): string
-  evaluate<T>(fn: string): Promise<T>
 }
+
+interface NavResponse { headers?(): Record<string, string> }
 
 type HostResolver = (host: string) => Promise<string[]>
 
@@ -102,50 +95,24 @@ export class RuntimeCspVerifier {
 
     const browser = await launchWithFallback(pw.chromium)
     try {
-      const context = await browser.newContext()
-      const page = (await context.newPage()) as unknown as CspPage
+      const guarded = await openGuardedPage(browser, { allowPrivate: this.allowPrivate, resolver: this.resolver })
+      const page = guarded.page as CspPage
       await page.addInitScript(INIT_SCRIPT)
 
       let cspHeader: string | undefined
       let cspReportOnlyHeader: string | undefined
       const targetUrl = url.toString()
 
-      const hostAllowed = (u: string) =>
-        isRequestHostAllowed(u, { allowPrivate: this.allowPrivate, resolver: this.resolver })
-
-      await page.route('**/*', async (route) => {
-        const reqUrl = route.request().url()
-        if (!(await hostAllowed(reqUrl))) return void (await route.abort())
-        let resp
-        try {
-          resp = await route.fetch({ maxRedirects: 0 })
-        } catch {
-          return void (await route.abort())
-        }
-        const status = resp.status()
-        if (status >= 300 && status < 400) {
-          const location = resp.headers()['location']
-          if (location) {
-            let nextUrl: string
-            try { nextUrl = new URL(location, reqUrl).toString() } catch { return void (await route.abort()) }
-            if (!(await hostAllowed(nextUrl))) return void (await route.abort())
-          }
-        }
-        // Capta a CSP do documento principal (é onde as violações de <script> importam).
-        if (reqUrl === targetUrl && status < 300) {
-          const h = resp.headers()
-          cspHeader = h['content-security-policy'] ?? cspHeader
-          cspReportOnlyHeader = h['content-security-policy-report-only'] ?? cspReportOnlyHeader
-        }
-        await route.fulfill({ response: resp })
-      })
-
       try {
-        await page.goto(targetUrl, { waitUntil: 'networkidle', timeout })
+        // A CSP que importa é a da resposta final, depois dos redirects.
+        const nav = (await page.goto(targetUrl, { waitUntil: 'networkidle', timeout })) as NavResponse | null
+        const h = nav?.headers?.()
+        cspHeader = h?.['content-security-policy']
+        cspReportOnlyHeader = h?.['content-security-policy-report-only']
       } catch {
         return inconclusive()
       }
-      if (!(await hostAllowed(page.url()))) return inconclusive()
+      if (!(await guarded.hostAllowed(page.url()))) return inconclusive()
 
       const observed = await page.evaluate<{ violations: CspViolation[]; scripts: ScriptTag[] }>(READ_SCRIPT)
 

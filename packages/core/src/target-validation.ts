@@ -1,4 +1,5 @@
 import type { Target } from './types.js'
+import { parseSeverities } from './config-validation.js'
 
 /**
  * Valida que um Target é utilizável ANTES de rodar qualquer agente. Erra cedo
@@ -15,6 +16,9 @@ export function assertUsableTarget(target: Target): void {
   const name = target?.name ?? '(sem nome)'
   const url = target?.url
   const repoPath = target?.repoPath
+
+  const threshold = target?.config?.severityThreshold
+  if (threshold) parseSeverities([threshold], `config.severityThreshold do target "${name}"`)
 
   const hasRepo = typeof repoPath === 'string' && repoPath.trim().length > 0
 

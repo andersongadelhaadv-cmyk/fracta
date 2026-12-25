@@ -2,9 +2,9 @@
 import { readFile, writeFile, access, mkdir } from 'fs/promises'
 import { dirname } from 'path'
 import { parse as parseYaml } from 'yaml'
-import { parseCliArgs, CliUsageError } from './args.js'
-import { FractaOrchestrator, assertUsableTarget } from '@fracta/core'
-import type { Target, ScanDepth, Severity } from '@fracta/core'
+import { parseCliArgs, parseFailOn, CliUsageError } from './args.js'
+import { FractaOrchestrator, ConfigError, assertUsableTarget } from '@fracta/core'
+import type { Target, ScanDepth } from '@fracta/core'
 import { AuthAgent } from '@fracta/agent-auth'
 import { HeadersAgent } from '@fracta/agent-headers'
 import { DnsAgent } from '@fracta/agent-dns'
@@ -103,13 +103,14 @@ Options:
   -c, --config      Path to targets.yaml (default: ./configs/targets.yaml)
   -d, --depth       Scan depth: quick | full | paranoid (default: full)
   -o, --output      Output directory (default: ./fracta-reports)
-  --state           SQLite state file for regression/suppression (default: ./fracta-state.db)
-  --no-state        Disable cross-run state (no regression/suppression)
+  --state           SQLite state file for regression tracking (default: ./fracta-state.db)
+  --no-state        Disable cross-run state (no regression; suppressions still apply)
   --llm             OPT-IN: enable the LLM edge (prioritization/fix drafting).
                     CONSOME TOKENS. Default OFF → zero tokens. Requires ANTHROPIC_API_KEY.
                     Modelo via FRACTA_LLM_MODEL (default claude-opus-4-8; use um mais barato p/ economizar).
   --no-llm          (redundante; LLM já é off por padrão) força o LLM desligado
-  --fail-on         Severities that cause exit(1) (default: critical,high)
+  --fail-on         Severities that cause exit(1) (default: critical,high).
+                    Nome desconhecido é erro. Veredito inconclusivo também sai 1.
   --docs-path       Repo path for the dedicated 'docs' command (default: ./).
                     In 'scan', DOCS uses the target's repoPath and skips if absent.
   --force           (init) sobrescreve um targets.yaml existente
@@ -143,13 +144,9 @@ Options:
     try {
       const { RuntimeVerifier } = await import('@fracta/verify')
       const report = await new RuntimeVerifier().verifyConsent(targetUrl)
-      console.log(`Verificação em runtime de ${report.url}`)
-      console.log(report.evidence.firedBeforeInteraction
-        ? `⚠️  trackers dispararam ANTES do consentimento: ${report.evidence.trackers.map(t => t.name).join(', ')}`
-        : '✅ nenhum tracker disparou antes do consentimento')
-      console.log(`CMP: ${report.evidence.cmp.detected ? report.evidence.cmp.vendor : 'não detectado'}`)
-      for (const f of report.findings) console.log(`- [${f.severity}] ${f.title}`)
-      process.exit(0)
+      const { formatVerifyCli, verifyExitCode } = await import('./verify-cli-format.js')
+      console.log(formatVerifyCli(report))
+      process.exit(verifyExitCode(report))
     } catch (e) {
       const err = e as Error
       console.error(err.name === 'BrowserUnavailableError'
@@ -167,12 +164,10 @@ Options:
     }
     try {
       const { RuntimeCspVerifier } = await import('@fracta/verify')
-      const { formatCspCli } = await import('./csp-cli-format.js')
+      const { formatCspCli, cspExitCode } = await import('./csp-cli-format.js')
       const report = await new RuntimeCspVerifier().verifyCoverage(targetUrl)
       console.log(formatCspCli(report))
-      // Exit(1) se houver achado acionável (não-info) → plugável em CI.
-      const acionavel = report.findings.some(f => f.severity !== 'info')
-      process.exit(acionavel ? 1 : 0)
+      process.exit(cspExitCode(report))
     } catch (e) {
       const err = e as Error
       console.error(err.name === 'BrowserUnavailableError'
@@ -214,8 +209,11 @@ Options:
     process.exit(1)
   }
   const depth = depthArg as ScanDepth
-  const failOn = (values['fail-on'] as string).split(',').map(s => s.trim()) as Severity[]
+  const failOn = parseFailOn(values['fail-on'] as string)
   const docsPath = values['docs-path'] as string
+
+  // `docs` roda só o DOCS Agent, seja qual for a lista `agents` do target.
+  if (command === 'docs') targets = targets.map(t => ({ ...t, agents: undefined }))
 
   const allAgents = command === 'docs'
     ? [new DocsAgent(docsPath)]
@@ -251,7 +249,7 @@ Options:
       store = new SqliteFindingStore(values.state as string)
     } catch (err) {
       console.warn(`[Fracta] Estado entre runs indisponível: ${(err as Error).message}`)
-      console.warn(`[Fracta] Seguindo SEM regressão/supressão (detecção intacta). Use --no-state para silenciar.`)
+      console.warn(`[Fracta] Seguindo SEM regressão (detecção e supressão intactas). Use --no-state para silenciar.`)
     }
   }
 
@@ -301,6 +299,7 @@ Options:
 }
 
 main().catch(err => {
-  console.error('[Fracta] Fatal error:', err)
+  if (err instanceof ConfigError) console.error(`[Fracta] ${err.message}`)
+  else console.error('[Fracta] Fatal error:', err)
   process.exit(1)
 })

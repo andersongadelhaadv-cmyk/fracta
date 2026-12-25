@@ -1,5 +1,5 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory } from '@fracta/core'
-import { FractaHttpClient, stableFindingId } from '@fracta/core'
+import { FractaHttpClient, stableFindingId, describeBody } from '@fracta/core'
 
 const STUDIO_PATHS = ['/prisma', '/prisma-studio', '/_prisma', '/admin/prisma', '/studio']
 
@@ -113,7 +113,7 @@ export class PrismaSkill implements SecurityAgent {
             title: `Erro Prisma vazado em resposta: ${path}`,
             description: `POST em ${path} retornou corpo com padrão Prisma (${leak.source}). Vazar nomes de model/coluna ou códigos como P2002 ajuda atacantes a mapear o schema do banco.`,
             endpoint: path,
-            evidence: `POST ${path} → HTTP ${res.status}\n${res.raw.substring(0, 300).replace(/\s+/g, ' ').trim()}`,
+            evidence: `POST ${path} → HTTP ${res.status} (${describeBody(res.raw)})`,
             recommendation: 'Sempre traduza erros do Prisma para respostas opacas em produção:\n```typescript\ntry {\n  await prisma.user.create({ data });\n} catch (e) {\n  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === \'P2002\') {\n    throw new ConflictException(\'Recurso já existe\');\n  }\n  throw new InternalServerErrorException();\n}\n```',
             references: [
               'https://www.prisma.io/docs/orm/reference/error-reference',

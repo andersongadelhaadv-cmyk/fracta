@@ -1,8 +1,15 @@
 import type { AuditReport, Finding, ProposedFix, ReportEnricher } from '@fracta/core'
+import { redactSensitive } from '@fracta/core'
+
+/** Resposta com o sinal de corte: `truncated` = o modelo parou por atingir maxTokens. */
+export interface LlmCompletion {
+  text: string
+  truncated: boolean
+}
 
 /** Abstração mínima do provedor LLM — injetável para testes (sem rede). */
 export interface LlmClient {
-  complete(input: { model: string; system: string; user: string; maxTokens: number }): Promise<string>
+  complete(input: { model: string; system: string; user: string; maxTokens: number }): Promise<string | LlmCompletion>
 }
 
 export interface LlmEnricherOptions {
@@ -76,12 +83,17 @@ export class LlmEnricher implements ReportEnricher {
     // o invariante de honestidade (o núcleo determinístico é a verdade; o LLM só reordena/anota).
     let raw: string
     try {
-      raw = await this.client.complete({
+      const out = await this.client.complete({
         model: this.model,
         system: SYSTEM_PROMPT,
         user: buildUserPrompt(report),
         maxTokens: 8000,
       })
+      raw = typeof out === 'string' ? out : out.text
+      if (typeof out !== 'string' && out.truncated) {
+        // Sempre visível: quem pediu a borda LLM precisa saber por que faltou priorização.
+        console.error('[Fracta] LLM: resposta cortada no limite de tokens; a priorização e as correções do modelo podem faltar neste relatório')
+      }
     } catch (err) {
       if (this.verbose) {
         const msg = err instanceof Error ? err.message : String(err)
@@ -100,15 +112,19 @@ export class LlmEnricher implements ReportEnricher {
   }
 }
 
+// Segunda barreira de LGPD: os agentes já não gravam o corpo das respostas, mas o texto do
+// achado ainda pode citar dado pessoal ou segredo. Mascara ANTES de cortar.
+const safeText = (s: string, max: number): string => truncate(redactSensitive(s), max)
+
 function buildUserPrompt(report: AuditReport): string {
   const findings = report.findings.map(f => ({
     id: f.id,
     camada: f.camada ?? f.category,
     severidade: f.severity,
     status: f.status ?? 'open',
-    titulo: f.title,
-    achado: truncate(f.description, 500),
-    evidencia: f.evidence ? truncate(f.evidence, 300) : undefined,
+    titulo: redactSensitive(f.title),
+    achado: safeText(f.description, 500),
+    evidencia: f.evidence ? safeText(f.evidence, 300) : undefined,
     temCorrecao: !!f.proposedFix,
   }))
   return `SaaS: ${report.saas}\nRegressões: ${report.resumo.regressoes}\n\nAchados:\n${JSON.stringify(findings, null, 2)}`
@@ -212,10 +228,11 @@ function createAnthropicClient(apiKey: string): LlmClient {
         messages: [{ role: 'user', content: user }],
       })
       const blocks = resp.content as unknown as Array<{ type: string; text?: string }>
-      return blocks
+      const text = blocks
         .filter(b => b.type === 'text')
         .map(b => b.text ?? '')
         .join('\n')
+      return { text, truncated: resp.stop_reason === 'max_tokens' }
     },
   }
 }

@@ -68,15 +68,37 @@ export class InfraAgent implements SecurityAgent {
     }
 
     const findings: Finding[] = []
+    const unread: string[] = []
 
     if (infra.host) {
       findings.push(...await this.checkExposedDbPorts(scope, infra.host))
     }
     if (infra.sshConfigPath) {
-      findings.push(...await this.checkSshConfig(scope, infra.sshConfigPath))
+      findings.push(...await this.checkSshConfig(scope, infra.sshConfigPath, unread))
     }
     if (infra.dockerComposePath) {
-      findings.push(...await this.checkDockerCompose(scope, infra.dockerComposePath))
+      findings.push(...await this.checkDockerCompose(scope, infra.dockerComposePath, unread))
+    }
+
+    if (unread.length > 0) {
+      const motivo = `arquivo(s) configurado(s) não encontrado(s) ou ilegível(is): ${unread.join(', ')}`
+      // Sem achado relevante, "ok" passaria por infra verificada: vira skip degradado.
+      if (findings.every(f => f.severity === 'low')) {
+        const others = findings.map(f => f.title).join('; ')
+        throw new SkippedCheck(motivo + (others ? `. Outros achados: ${others}` : ''), true)
+      }
+      findings.push({
+        id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: 'infra-config-unread' }),
+        runId: scope.runId,
+        agent: this.name,
+        category: this.category,
+        camada: this.category,
+        severity: 'info',
+        title: 'Infra verificada só em parte: arquivo configurado não foi lido',
+        description: `${motivo}. Ausência de achado sobre ele não significa que está seguro.`,
+        recommendation: 'Corrija o caminho em `infra` no targets.yaml e rode de novo.',
+        createdAt: new Date(),
+      })
     }
 
     return findings
@@ -117,9 +139,9 @@ export class InfraAgent implements SecurityAgent {
   }
 
   // 2) sshd_config — leitura do arquivo (se fornecido e legível). ------------
-  private async checkSshConfig(scope: ScanScope, path: string): Promise<Finding[]> {
+  private async checkSshConfig(scope: ScanScope, path: string, unread: string[]): Promise<Finding[]> {
     const text = await this.readTextOrSkipSubcheck(path)
-    if (text === null) return [] // arquivo ausente/ilegível → sub-check pulado, sem falso "seguro"
+    if (text === null) { unread.push(path); return [] }
 
     const findings: Finding[] = []
 
@@ -172,9 +194,9 @@ export class InfraAgent implements SecurityAgent {
   }
 
   // 3) docker-compose — heurística por linha, SEM dependência de yaml. -------
-  private async checkDockerCompose(scope: ScanScope, path: string): Promise<Finding[]> {
+  private async checkDockerCompose(scope: ScanScope, path: string, unread: string[]): Promise<Finding[]> {
     const text = await this.readTextOrSkipSubcheck(path)
-    if (text === null) return [] // ausente/ilegível → sub-check pulado
+    if (text === null) { unread.push(path); return [] }
 
     const findings: Finding[] = []
     const lines = text.split(/\r?\n/)
@@ -284,7 +306,12 @@ export class InfraAgent implements SecurityAgent {
     // Mapeamento host:container — a porta de DB aparece seguida de `:` e outra porta.
     // Cobre "5432:5432", - 5432:5432, "127.0.0.1:5432:5432". Exige o `:porta` para
     // não confundir com `expose: ["5432"]` (que NÃO publica no host).
-    return new RegExp(`(^|[\\s"':])${port}\\s*:\\s*\\d`).test(line)
+    if (new RegExp(`(^|[\\s"':])${port}\\s*:\\s*\\d`).test(line)) return true
+    // Porta do host diferente ("5433:5432", "${DB_PORT:-5433}:5432") expõe o mesmo banco. Só em
+    // item de lista ou `ports: [...]`, para não confundir com host:porta de uma URL.
+    if (!/^\s*(?:-|ports\s*:)/.test(line)) return false
+    const host = '(?:\\d+|\\$\\{[^}]+\\})'
+    return new RegExp(`(?:^|[\\s"'\\[,])(?:\\d{1,3}(?:\\.\\d{1,3}){3}:)?${host}:${port}(?:/tcp)?(?=["'\\s,\\]]|$)`).test(line)
   }
 
   /** Nome da var de um segredo literal (não interpolação). `null` se não houver. */
@@ -292,8 +319,11 @@ export class InfraAgent implements SecurityAgent {
     const m = line.match(/(\w*(?:PASSWORD|SECRET|TOKEN|API_KEY)\w*)\s*[:=]\s*(\S+)/i)
     if (!m) return null
     const value = m[2]
-    // Interpolação pura `${VAR}` ou `$VAR` não é segredo literal.
-    if (/^["']?\$\{?\w+\}?["']?$/.test(value)) return null
+    // *_FILE aponta para um arquivo de docker secret: é a forma recomendada, não um segredo.
+    if (/_FILE$/i.test(m[1])) return null
+    // Interpolação pura (`${VAR}`, `$VAR`, `${VAR:-}`) ou obrigatória (`${VAR:?mensagem}`) não é
+    // segredo literal. `${VAR:-valor}` continua acusado: o valor padrão está no arquivo.
+    if (/^["']?\$(?:\w+|\{\w+(?::?-)?\})["']?$/.test(value) || /^["']?\$\{\w+:?\?/.test(value)) return null
     return m[1]
   }
 

@@ -40,7 +40,7 @@ export default function Privacidade() {
         <Section title="O que coletamos">
           <ul className="list-disc space-y-2 pl-5">
             <li><span className="text-text">URL que você analisa</span> e o <span className="text-text">resultado do scan</span> — armazenados para gerar o link compartilhável do relatório.</li>
-            <li><span className="text-text">E-mail</span> — apenas se você optar pela lista de espera de monitoramento contínuo. É opcional.</li>
+            <li><span className="text-text">E-mail</span> — apenas se você pedir o monitoramento de um site. É opcional. Guardamos o e-mail, o site monitorado, as datas do pedido e da confirmação e a versão do texto que você aceitou.</li>
             <li><span className="text-text">Endereço IP</span> — usado em memória só para limitar abuso (rate-limit). Não é associado ao seu scan nem persistido junto com ele.</li>
           </ul>
           <p>Não há cadastro nem perfilamento, e não usamos pixels de publicidade.</p>
@@ -53,11 +53,11 @@ export default function Privacidade() {
         </Section>
 
         <Section title="Para que usamos">
-          <p>Prestar o serviço de análise, gerar o relatório compartilhável, evitar abuso da ferramenta e — se você consentir — avisá-lo quando o monitoramento contínuo for lançado. Nada além disso.</p>
+          <p>Prestar o serviço de análise, gerar o relatório compartilhável, evitar abuso da ferramenta e — se você pediu e confirmou — re-escanear o site toda semana e avisar por e-mail quando a segurança dele piorar. Nada além disso.</p>
         </Section>
 
         <Section title="Base legal">
-          <p>Legítimo interesse (LGPD art. 7º, IX) para executar a análise solicitada por você e proteger a ferramenta contra abuso; e consentimento (art. 7º, I) para o envio de e-mail à lista de espera, que você pode revogar a qualquer momento.</p>
+          <p>Legítimo interesse (LGPD art. 7º, IX) para executar a análise solicitada por você e proteger a ferramenta contra abuso; e consentimento (art. 7º, I) para o monitoramento: ele só começa depois que você confirma pelo link enviado ao seu e-mail, e você pode cancelar a qualquer momento pelo link de cada mensagem.</p>
         </Section>
 
         <Section title="O que NÃO fazemos">
@@ -70,18 +70,20 @@ export default function Privacidade() {
             <li><span className="text-text">Cloudflare</span> — CDN/proxy e terminação TLS; todo tráfego passa pela borda da Cloudflare antes de chegar aos nossos servidores.</li>
             <li><span className="text-text">GitHub / Microsoft (GHCR)</span> — integração contínua (CI) e registro de imagem de contêiner.</li>
             <li><span className="text-text">Provedor de hospedagem (VPS)</span> — infraestrutura onde os dados são armazenados e o serviço é executado.</li>
+            <li><span className="text-text">Resend</span> — envio dos e-mails do monitoramento (confirmação, boas-vindas e alertas). Recebe o seu e-mail e o conteúdo da mensagem, somente se você pediu o monitoramento.</li>
             <li><span className="text-text">Google (Google Analytics 4)</span> — medição de audiência, somente para quem aceitou os cookies de análise.</li>
           </ul>
         </Section>
 
         <Section title="Transferência internacional">
-          <p>O fracta.pro opera atrás do <span className="text-text">Cloudflare</span> (CDN/proxy com infraestrutura nos EUA e globalmente) e utiliza <span className="text-text">GitHub / Microsoft (GHCR)</span> para integração contínua e registro de imagem. O endereço IP do visitante trafega pela borda da Cloudflare antes de chegar aos nossos servidores. Para quem aceitou os cookies de análise, os dados de navegação também são enviados ao Google (Google Analytics), com servidores nos EUA.</p>
+          <p>O fracta.pro opera atrás do <span className="text-text">Cloudflare</span> (CDN/proxy com infraestrutura nos EUA e globalmente) e utiliza <span className="text-text">GitHub / Microsoft (GHCR)</span> para integração contínua e registro de imagem. O endereço IP do visitante trafega pela borda da Cloudflare antes de chegar aos nossos servidores. Para quem pediu o monitoramento, o e-mail e o conteúdo da mensagem são enviados à <span className="text-text">Resend</span>, com servidores nos EUA. Para quem aceitou os cookies de análise, os dados de navegação também são enviados ao Google (Google Analytics), com servidores nos EUA.</p>
           <p>Esses fluxos configuram transferência internacional de dados. A hipótese legal aplicável é o <span className="text-text">art. 33 da LGPD</span>, com base em <span className="text-text">cláusulas-padrão contratuais (EU SCCs)</span> — já incorporadas automaticamente nos DPAs públicos da Cloudflare e do GitHub/Microsoft, ambos certificados com ISO 27001 e SOC 2.</p>
         </Section>
 
         <Section title="Retenção">
           <p>Relatórios de scan são mantidos por aproximadamente 90 dias e depois removidos automaticamente.</p>
-          <p>E-mails da lista de espera são mantidos até o lançamento do monitoramento contínuo ou até pedido de remoção pelo titular, o que ocorrer primeiro. Realizamos revisão e expurgo anual de endereços inativos.</p>
+          <p>Dados do monitoramento são mantidos enquanto a assinatura estiver ativa e apagados quando você cancela. Pedidos não confirmados são apagados cerca de 48 horas depois.</p>
+          <p>E-mails da antiga lista de espera, encerrada, são apagados em até 1 ano da inscrição.</p>
           <p>Dados do Google Analytics ficam no Google pelo prazo de retenção configurado na propriedade; os cookies no seu navegador duram até 2 anos ou até você recusar nas Preferências de cookies.</p>
         </Section>
 

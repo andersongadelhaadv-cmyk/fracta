@@ -12,6 +12,8 @@ npx fractascan scan --config ./targets.yaml --target meu-saas --depth full
 npm i -g fractascan && fracta scan --config ./targets.yaml --target meu-saas
 ```
 
+**Código de saída:** `0` só com veredito `passed`. Achado que reprova, veredito inconclusivo (alvo fora do ar, check com erro, nenhum check concluído) e erro de configuração saem `1`. Nome de agente ou severidade desconhecidos são erro. `verify` e `verify-csp` também saem `1` quando inconclusivos.
+
 Requer Node 20+. Modelo de `targets.yaml` e docs completos no repositório.
 
 - **Scan passivo de uma URL, zero setup:** https://fracta.pro

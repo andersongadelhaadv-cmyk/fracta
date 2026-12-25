@@ -4,6 +4,7 @@ import {
 } from './types.js'
 import { checkTargetHealth } from './health.js'
 import { applyConfidence } from './confidence.js'
+import { parseSeverities, resolveAgentNames } from './config-validation.js'
 import type {
   Target, SecurityAgent, AuditReport, ScanScope, Finding, Severity,
   ScanDepth, CheckResult, AgentCategory, TargetHealth, FindingStore, ReportEnricher, Verdict,
@@ -23,6 +24,7 @@ const SEVERITY_ORDER: Record<Severity, number> = {
  *   não foi medida, então não pode conviver com "✅ PASSOU" no topo (#26 / 🧭-A).
  *   Um check `skipped` (pulado por design, ex.: agente repo-only sem repoPath) NÃO
  *   rebaixa — só o `error` (anomalia: tentou medir e quebrou).
+ * - Senão, NENHUM check terminou `ok` → `inconclusive`: nada foi medido.
  * - Senão → `passed`.
  */
 export function deriveVerdict(
@@ -34,6 +36,7 @@ export function deriveVerdict(
   if (failOn.some(s => summary[s] > 0)) return 'failed'
   if (health.status === 'unreachable') return 'inconclusive'
   if (checks.some(c => c.status === 'error')) return 'inconclusive'
+  if (!checks.some(c => c.status === 'ok')) return 'inconclusive'
   return 'passed'
 }
 
@@ -48,25 +51,32 @@ export interface OrchestratorOptions {
   healthCheck?: (target: Target) => Promise<TargetHealth>
   /** Borda LLM opcional (prioriza + redige correções). Detecção não depende dela. */
   enricher?: ReportEnricher
+  /**
+   * Destino do resumo e do log verboso. Default: console.log. O MCP injeta stderr,
+   * porque no transporte stdio o stdout só pode ter JSON-RPC.
+   */
+  log?: (line: string) => void
 }
 
 export class FractaOrchestrator {
   private agents: SecurityAgent[] = []
-  private readonly options: Required<Omit<OrchestratorOptions, 'store' | 'healthCheck' | 'enricher'>>
+  private readonly options: Required<Omit<OrchestratorOptions, 'store' | 'healthCheck' | 'enricher' | 'log'>>
   private readonly store?: FindingStore
   private readonly healthCheck: (target: Target) => Promise<TargetHealth>
   private readonly enricher?: ReportEnricher
+  private readonly log: (line: string) => void
 
   constructor(options: OrchestratorOptions = {}) {
     this.options = {
       concurrency: options.concurrency ?? 3,
-      failOn: options.failOn ?? ['critical', 'high'],
+      failOn: parseSeverities(options.failOn ?? ['critical', 'high'], 'failOn'),
       depth: options.depth ?? 'full',
       verbose: options.verbose ?? false,
     }
     this.store = options.store
     this.healthCheck = options.healthCheck ?? checkTargetHealth
     this.enricher = options.enricher
+    this.log = options.log ?? (line => console.log(line))
   }
 
   registerAgent(agent: SecurityAgent): this {
@@ -83,14 +93,15 @@ export class FractaOrchestrator {
     const runId = randomUUID()
     const startedAt = new Date()
 
-    const activeAgents = target.agents && target.agents.length > 0
-      ? this.agents.filter(a => target.agents!.includes(a.name))
-      : this.agents
+    const requested = target.agents && target.agents.length > 0
+      ? resolveAgentNames(target.agents, this.agents.map(a => a.name))
+      : undefined
+    const activeAgents = requested ? this.agents.filter(a => requested.includes(a.name)) : this.agents
 
     if (this.options.verbose) {
-      console.log(`\n[Fracta] Scanning: ${target.name} (${target.url})`)
-      console.log(`[Fracta] Agents: ${activeAgents.map(a => a.name).join(', ')}`)
-      console.log(`[Fracta] Depth: ${this.options.depth}`)
+      this.log(`\n[Fracta] Scanning: ${target.name} (${target.url})`)
+      this.log(`[Fracta] Agents: ${activeAgents.map(a => a.name).join(', ')}`)
+      this.log(`[Fracta] Depth: ${this.options.depth}`)
     }
 
     // Preflight de saúde (Fase 3): nunca tratar alvo fora do ar como "seguro".
@@ -123,14 +134,23 @@ export class FractaOrchestrator {
 
     // Estado entre execuções: marca regressão/supressão a partir do histórico.
     // Falha de persistência NUNCA derruba a detecção — degrada para status 'open'.
+    const suppressions = (target.config?.suppressions ?? []).map(String)
     if (this.store) {
       try {
-        const suppressions = target.config?.suppressions ?? []
-        findings = await this.store.applyStatus(target.name, findings, suppressions)
+        // Só quem terminou `ok` prova que um achado sumiu. Com o alvo fora do ar, ninguém prova.
+        const completed = health.status === 'unreachable'
+          ? []
+          : checks.filter(c => c.status === 'ok').map(c => c.agent)
+        findings = await this.store.applyStatus(target.name, findings, suppressions, completed)
       } catch (err) {
         if (this.options.verbose) console.error(`[Fracta] Store.applyStatus falhou: ${String(err)}`)
       }
     }
+
+    // Supressão vem do targets.yaml, não do histórico: vale também sem store (--no-state,
+    // Node sem node:sqlite) e quando o store falha.
+    const suppressed = new Set(suppressions)
+    findings = findings.map(f => (suppressed.has(f.id) ? { ...f, status: 'suppressed' as const } : f))
 
     // Camada de VERIFICAÇÃO (Fase 2): atribui/rebaixa confiança por contexto (FP-prone).
     findings = applyConfidence(findings)
@@ -283,22 +303,28 @@ export class FractaOrchestrator {
   private printSummary(report: AuditReport): void {
     const degradados = report.resumo.checksDegradados ?? []
     const status = report.verdict === 'inconclusive'
-      ? '⚠️ INCONCLUSIVE (alvo não exercido)'
+      ? `⚠️ INCONCLUSIVE (${inconclusiveReason(report)})`
       : report.passed
         ? (degradados.length > 0
           ? `✅ PASSED ⚠️ COM RESSALVAS (${degradados.length} check(s) crítico(s) não rodaram: ${degradados.join(', ')})`
           : '✅ PASSED')
         : '❌ FAILED'
-    console.log(`\n[Fracta] ${report.target} — ${status}`)
-    console.log(`  Critical: ${report.summary.critical}  High: ${report.summary.high}  Medium: ${report.summary.medium}  Low: ${report.summary.low}  Info: ${report.summary.info}`)
+    this.log(`\n[Fracta] ${report.target} — ${status}`)
+    this.log(`  Critical: ${report.summary.critical}  High: ${report.summary.high}  Medium: ${report.summary.medium}  Low: ${report.summary.low}  Info: ${report.summary.info}`)
     if (report.resumo.checksComErro.length > 0) {
-      console.log(`  ⚠ Checks com erro: ${report.resumo.checksComErro.join(', ')}`)
+      this.log(`  ⚠ Checks com erro: ${report.resumo.checksComErro.join(', ')}`)
     }
     if (report.resumo.checksPulados.length > 0) {
-      console.log(`  ⊘ Checks pulados: ${report.resumo.checksPulados.join(', ')}`)
+      this.log(`  ⊘ Checks pulados: ${report.resumo.checksPulados.join(', ')}`)
     }
-    console.log(`  Duration: ${report.durationMs}ms  Run ID: ${report.runId}`)
+    this.log(`  Duration: ${report.durationMs}ms  Run ID: ${report.runId}`)
   }
+}
+
+function inconclusiveReason(report: AuditReport): string {
+  if (report.targetHealth.status === 'unreachable') return 'alvo não exercido'
+  if (report.resumo.checksComErro.length > 0) return 'check com erro'
+  return 'nenhum check rodou'
 }
 
 /** Default de camada/status para findings que o agente não preencheu. */

@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 import type { SecurityAgent, ScanScope, Finding, AgentCategory, ScanDepth } from '@fracta/core'
-import { FractaHttpClient, stableFindingId } from '@fracta/core'
+import { FractaHttpClient, SkippedCheck, stableFindingId, loginFailureReason } from '@fracta/core'
 
 interface RaceProbe {
   path: string
@@ -58,7 +58,8 @@ export class RaceAgent implements SecurityAgent {
       return findings
     }
 
-    let client: FractaHttpClient
+    let client = new FractaHttpClient(target.url)
+    let loginFailure: string | undefined
     if (target.auth?.credentials?.email && target.auth?.credentials?.password && target.auth?.endpoint) {
       try {
         const result = await FractaHttpClient.withJwt(
@@ -67,11 +68,9 @@ export class RaceAgent implements SecurityAgent {
           { email: target.auth.credentials.email, password: target.auth.credentials.password }
         )
         client = result.client
-      } catch {
-        client = new FractaHttpClient(target.url)
+      } catch (err) {
+        loginFailure = loginFailureReason(err)
       }
-    } else {
-      client = new FractaHttpClient(target.url)
     }
 
     const ignore = target.ignore ?? []
@@ -83,6 +82,11 @@ export class RaceAgent implements SecurityAgent {
     }
 
     await this.runTimingProbe(scope, findings)
+
+    // Sem o login configurado, as rajadas só levam 401: "nada encontrado" não é resultado.
+    if (loginFailure && findings.length === 0) {
+      throw new SkippedCheck(`login configurado falhou, race condition não testada: ${loginFailure}`, true)
+    }
 
     return findings
   }

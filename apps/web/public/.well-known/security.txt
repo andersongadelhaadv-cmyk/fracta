@@ -1,0 +1,5 @@
+Contact: mailto:contato@previusia.com.br
+Expires: 2027-12-01T00:00:00Z
+Preferred-Languages: pt, en
+Canonical: https://fracta.pro/.well-known/security.txt
+Policy: https://github.com/andersongadelhaadv-cmyk/fracta/blob/master/SECURITY.md

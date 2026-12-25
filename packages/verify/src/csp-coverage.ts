@@ -118,7 +118,10 @@ export function analyzeCspCoverage(input: CspCoverageInput): Finding[] {
   }
 
   // 3) 'unsafe-inline' presente → a política não restringe scripts (calibrado baixo).
-  if ((enforceTokens ?? reportTokens ?? []).some(t => t.replace(/['"]/g, '').toLowerCase() === 'unsafe-inline')) {
+  // Com nonce, hash ou 'strict-dynamic' o browser IGNORA 'unsafe-inline' (CSP2+).
+  const tokens = (enforceTokens ?? reportTokens ?? []).map(t => t.replace(/['"]/g, '').toLowerCase())
+  const ignored = tokens.some(t => /^(nonce-|sha(256|384|512)-|strict-dynamic$)/.test(t))
+  if (tokens.includes('unsafe-inline') && !ignored) {
     return [finding({
       severity: 'info',
       confidence: 'high',

@@ -1,5 +1,6 @@
 import { join } from 'node:path'
-import { stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { copyFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import type {
   SecurityAgent, ScanScope, Finding, AgentCategory, Severity, ProposedFix,
   CommandResult, CommandRunner,
@@ -30,10 +31,41 @@ interface NpmAuditReport {
   metadata?: unknown
 }
 
+type AuditTool = 'npm' | 'pnpm'
+
+/** Formato do `pnpm audit --json`: um registro por advisory, não por pacote. */
+interface PnpmAuditReport {
+  advisories?: Record<string, {
+    module_name: string
+    severity: string
+    title?: string
+    url?: string
+    vulnerable_versions?: string
+    patched_versions?: string
+  }>
+}
+
+const SEVERITY_RANK = ['info', 'low', 'moderate', 'high', 'critical']
+
+/** Agrupa os advisories do pnpm por pacote, no formato do npm (fica a pior severidade). */
+function fromPnpm(report: PnpmAuditReport): NpmAuditReport {
+  const vulnerabilities: Record<string, NpmAuditVuln> = {}
+  for (const a of Object.values(report.advisories ?? {})) {
+    const v = (vulnerabilities[a.module_name] ??= { name: a.module_name, severity: a.severity, via: [], fixAvailable: false })
+    if (SEVERITY_RANK.indexOf(a.severity) > SEVERITY_RANK.indexOf(v.severity)) v.severity = a.severity
+    v.via?.push({ title: a.title, url: a.url })
+    v.range = [...new Set([...(v.range?.split(' || ') ?? []), a.vulnerable_versions ?? ''])].filter(Boolean).join(' || ')
+    // "<0.0.0" é como o registro diz "não há versão corrigida".
+    if (a.patched_versions && a.patched_versions !== '<0.0.0') v.fixAvailable = true
+  }
+  return { vulnerabilities }
+}
+
 /**
- * Detecta dependências vulneráveis via `npm audit --json` (read-only).
+ * Detecta dependências vulneráveis via `npm audit`/`pnpm audit --json` (read-only).
  * A detecção é determinística — a severidade vem da própria ferramenta.
- * `skipped` (nunca falso "seguro") quando falta repoPath, package.json, lockfile ou npm.
+ * `skipped` (nunca falso "seguro") quando falta repoPath, package.json, lockfile ou a ferramenta;
+ * nos dois últimos o projeto existe e deveria ter sido auditado, então o skip é degradado.
  * Correções são apenas PROPOSTAS (proposedFix com riskOfApplying), nunca aplicadas.
  */
 export class DependenciesAgent implements SecurityAgent {
@@ -51,28 +83,61 @@ export class DependenciesAgent implements SecurityAgent {
     }
     await this.ensurePackageJson(repoPath)
 
+    const tool = await this.detectTool(repoPath)
+
     let result: CommandResult
     try {
-      result = await this.runner('npm', ['audit', '--json'], { cwd: repoPath, timeoutMs: this.timeoutMs })
+      result = tool === 'pnpm'
+        ? await this.runPnpmAudit(repoPath)
+        : await this.runner('npm', ['audit', '--json'], { cwd: repoPath, timeoutMs: this.timeoutMs })
     } catch (err) {
       const e = err as NodeJS.ErrnoException
       if (e.code === 'ENOENT') {
-        throw new SkippedCheck('npm não encontrado no PATH — não foi possível auditar dependências')
+        throw new SkippedCheck(`${tool} não encontrado no PATH — não foi possível auditar dependências`, true)
       }
       throw err // erro real de execução → status: error (visível, não falso "seguro")
     }
 
-    const audit = this.parse(result.stdout)
+    const audit = this.parse(result.stdout, tool)
     if (!audit) {
       const needsLock = /lockfile|package-lock|shrinkwrap|requires/i.test(result.stderr)
       throw new SkippedCheck(
         needsLock
           ? 'sem package-lock.json/npm-shrinkwrap — npm audit não pôde rodar de forma confiável'
-          : `saída de npm audit não pôde ser interpretada: ${result.stderr.slice(0, 200) || 'vazia'}`,
+          : `saída de ${tool} audit não pôde ser interpretada: ${result.stderr.slice(0, 200) || 'vazia'}`,
+        true,
       )
     }
 
-    return this.toFindings(scope, audit)
+    return this.toFindings(scope, audit, tool)
+  }
+
+  /** Escolhe a ferramenta pelo lockfile. Sem nenhum lockfile, o próprio npm audit acusa a falta. */
+  private async detectTool(repoPath: string): Promise<AuditTool> {
+    const has = (file: string): Promise<boolean> => stat(join(repoPath, file)).then(() => true, () => false)
+    if (await has('package-lock.json') || await has('npm-shrinkwrap.json')) return 'npm'
+    if (await has('pnpm-lock.yaml')) return 'pnpm'
+    for (const lock of ['yarn.lock', 'bun.lock', 'bun.lockb']) {
+      if (await has(lock)) {
+        throw new SkippedCheck(`projeto usa ${lock}, que o Fracta ainda não audita — dependências NÃO verificadas`, true)
+      }
+    }
+    return 'npm'
+  }
+
+  /**
+   * Audita uma CÓPIA do lockfile em pasta temporária: dentro do repositório, o pnpm
+   * executaria o `.pnpmfile.cjs` do alvo, que é código não confiável.
+   */
+  private async runPnpmAudit(repoPath: string): Promise<CommandResult> {
+    const dir = await mkdtemp(join(tmpdir(), 'fracta-pnpm-audit-'))
+    try {
+      await copyFile(join(repoPath, 'pnpm-lock.yaml'), join(dir, 'pnpm-lock.yaml'))
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'fracta-audit', version: '0.0.0', private: true }))
+      return await this.runner('pnpm', ['audit', '--json'], { cwd: dir, timeoutMs: this.timeoutMs })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   }
 
   private async ensurePackageJson(repoPath: string): Promise<void> {
@@ -83,9 +148,10 @@ export class DependenciesAgent implements SecurityAgent {
     }
   }
 
-  private parse(stdout: string): NpmAuditReport | null {
+  private parse(stdout: string, tool: AuditTool): NpmAuditReport | null {
     try {
-      const parsed = JSON.parse(stdout) as NpmAuditReport
+      const parsed = JSON.parse(stdout) as NpmAuditReport & PnpmAuditReport
+      if (tool === 'pnpm') return parsed && typeof parsed.advisories === 'object' ? fromPnpm(parsed) : null
       if (parsed && typeof parsed === 'object' && ('vulnerabilities' in parsed || 'metadata' in parsed)) {
         return parsed
       }
@@ -95,25 +161,25 @@ export class DependenciesAgent implements SecurityAgent {
     }
   }
 
-  private toFindings(scope: ScanScope, audit: NpmAuditReport): Finding[] {
+  private toFindings(scope: ScanScope, audit: NpmAuditReport, tool: AuditTool): Finding[] {
     const findings: Finding[] = []
     const vulns = audit.vulnerabilities ?? {}
 
     for (const [name, vuln] of Object.entries(vulns)) {
       const severity = SEVERITY_MAP[vuln.severity] ?? 'info'
       const via = this.summarizeVia(vuln.via)
-      const proposedFix = this.buildFix(name, vuln.fixAvailable)
+      const proposedFix = this.buildFix(name, vuln.fixAvailable, tool)
 
       findings.push({
-        id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `npm-audit:${name}`, location: name }),
+        id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `${tool}-audit:${name}`, location: name }),
         runId: scope.runId,
         agent: this.name,
         category: this.category,
         camada: this.category,
         severity,
         title: `Dependência vulnerável: ${name} (${vuln.severity})`,
-        description: `O pacote ${name}${vuln.range ? ` (faixa ${vuln.range})` : ''} tem vulnerabilidade ${vuln.severity} reportada por npm audit.${via ? ` Via: ${via}.` : ''}`,
-        evidence: `npm audit → ${name}: severity=${vuln.severity}${vuln.range ? `, range=${vuln.range}` : ''}`,
+        description: `O pacote ${name}${vuln.range ? ` (faixa ${vuln.range})` : ''} tem vulnerabilidade ${vuln.severity} reportada por ${tool} audit.${via ? ` Via: ${via}.` : ''}`,
+        evidence: `${tool} audit → ${name}: severity=${vuln.severity}${vuln.range ? `, range=${vuln.range}` : ''}`,
         recommendation: proposedFix.description,
         proposedFix,
         createdAt: new Date(),
@@ -131,7 +197,14 @@ export class DependenciesAgent implements SecurityAgent {
       .join('; ')
   }
 
-  private buildFix(name: string, fix: NpmAuditVuln['fixAvailable']): ProposedFix {
+  private buildFix(name: string, fix: NpmAuditVuln['fixAvailable'], tool: AuditTool): ProposedFix {
+    if (fix === true && tool === 'pnpm') {
+      return {
+        description: `Atualize ${name} com \`pnpm update ${name} --recursive --depth Infinity\`; se vier de dependência indireta presa, use \`pnpm.overrides\`.`,
+        command: `pnpm update ${name} --recursive --depth Infinity`,
+        riskOfApplying: 'Muda versões no lockfile, inclusive de dependências indiretas; rode a suíte de testes depois.',
+      }
+    }
     if (fix === true) {
       return {
         description: `Rode \`npm audit fix\` para corrigir ${name} com updates compatíveis.`,

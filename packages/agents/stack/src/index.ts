@@ -184,9 +184,10 @@ export class StackAgent implements SecurityAgent {
 
   // 2) SQL raw com concatenação ($queryRawUnsafe/$executeRawUnsafe sempre; $queryRaw(/$executeRaw( com + ou template como arg normal).
   private checkRawSql(sources: SourceFile[], out: FindingInput[]): void {
-    const unsafe = /\$(?:query|execute)RawUnsafe\s*\(/g
+    // O genérico (`$queryRawUnsafe<User[]>(`) é a forma comum em TypeScript.
+    const unsafe = /\$(?:query|execute)RawUnsafe\s*(?:<[^()]{0,500}?>\s*)?\(/g
     // chamada normal (parêntese) — a forma SEGURA é tagged template SEM parêntese: $queryRaw`...`
-    const rawCall = /\$(?:query|execute)Raw\s*\(([^)]*)/g
+    const rawCall = /\$(?:query|execute)Raw\s*(?:<[^()]{0,500}?>\s*)?\(([^)]*)/g
 
     for (const file of sources) {
       let m: RegExpExecArray | null
@@ -504,16 +505,19 @@ export class StackAgent implements SecurityAgent {
 
   // 6c) Chaves de provider hardcoded em source (não .env). Evidência MASCARADA.
   private checkHardcodedKeys(sources: SourceFile[], out: FindingInput[]): void {
-    const patterns: Array<{ re: RegExp; label: string }> = [
-      { re: /sk_live_[A-Za-z0-9]{6,}/g, label: 'Stripe live secret key' },
+    // `anywhere`: chave de PRODUÇÃO é crítica em qualquer pasta (app/, lib/, pages/...). As demais
+    // ficam restritas a src/ porque aparecem legitimamente em exemplos e configs públicas.
+    const patterns: Array<{ re: RegExp; label: string; anywhere?: boolean }> = [
+      { re: /sk_live_[A-Za-z0-9]{6,}/g, label: 'Stripe live secret key', anywhere: true },
       { re: /sk_test_[A-Za-z0-9]{6,}/g, label: 'Stripe test secret key' },
       { re: /AIza[0-9A-Za-z_\-]{20,}/g, label: 'Google API key' },
     ]
 
     for (const file of sources) {
       if (file.isEnvLike) continue // .env é onde segredos DEVEM ficar — aqui caçamos só em source/src
-      if (!/(^|\/)src\//.test(file.relPath)) continue
-      for (const { re, label } of patterns) {
+      const inSrc = /(^|\/)src\//.test(file.relPath)
+      for (const { re, label, anywhere } of patterns) {
+        if (!inSrc && !anywhere) continue
         re.lastIndex = 0
         let m: RegExpExecArray | null
         while ((m = re.exec(file.content)) !== null) {

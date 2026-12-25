@@ -1,5 +1,6 @@
 import type { Finding } from '@fracta/core'
 import { stableFindingId } from '@fracta/core'
+import { elements, stripTags } from './html-text.js'
 
 const PRIVACY_HINT = /privacidade|privacy|pol[ií]tica de privacidade/i
 
@@ -10,7 +11,7 @@ const PRIVACY_HINT = /privacidade|privacy|pol[ií]tica de privacidade/i
  * "consentimento" — elas aparecem em qualquer rodapé/link de política de privacidade
  * e davam falso positivo ("vi sinais de banner" onde não há banner nenhum).
  */
-const CONSENT_HINT = /aceitar cookies|gerenciar cookies|cookie[- ]?consent|consentimento de cookies|banner de cookies|onetrust|cookiebot|didomi|osano|usercentrics|\bcookie banner\b|consent mode|gtag\([^)]*consent/i
+const CONSENT_HINT = /aceitar cookies|gerenciar cookies|cookie[- ]?consent|consentimento de cookies|banner de cookies|onetrust|cookiebot|didomi|osano|usercentrics|\bcookie banner\b|consent mode|gtag\([^)]{0,100}consent/i
 
 /** Rastreadores de terceiros detectáveis no HTML (client-side). */
 const TRACKERS: Array<{ name: string; re: RegExp }> = [
@@ -25,8 +26,8 @@ const TRACKERS: Array<{ name: string; re: RegExp }> = [
 /** Nomes de cookies de rastreamento conhecidos (não-essenciais). */
 const TRACKING_COOKIE = /^(_ga|_gid|_gat|_gcl|_fbp|_fbc|_hj|_clck|_clsk|_tt_|_uet|IDE|MUID|personalization_id)/i
 
-/** Âncoras do HTML — pra achar o link da Política de Privacidade. */
-const ANCHOR_RE = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
+/** Atributo `href` de uma âncora (não casa `data-href`). Com teto: ele vai para a evidência do relatório. */
+const HREF_RE = /(?<![\w-])href=["']([^"']{1,2048})["']/i
 
 /**
  * Acha o href do link de Política de Privacidade no HTML (determinístico, sem JS).
@@ -35,12 +36,9 @@ const ANCHOR_RE = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
 export function findPrivacyHref(html: string): string | null {
   if (!html) return null
   const candidates: string[] = []
-  ANCHOR_RE.lastIndex = 0
-  let m: RegExpExecArray | null
-  while ((m = ANCHOR_RE.exec(html)) !== null) {
-    const href = m[1]
-    const text = m[2].replace(/<[^>]+>/g, ' ')
-    if (PRIVACY_HINT.test(href) || PRIVACY_HINT.test(text)) candidates.push(href)
+  for (const a of elements(html, 'a', HREF_RE)) {
+    const href = HREF_RE.exec(a.attrs)?.[1]
+    if (href && (PRIVACY_HINT.test(href) || PRIVACY_HINT.test(stripTags(a.inner)))) candidates.push(href)
   }
   if (candidates.length === 0) return null
   return candidates.find((h) => /privac|politica/i.test(h)) ?? candidates[0]
@@ -103,6 +101,7 @@ export function checkLgpdLite(
   runId: string,
   policy?: { text: string; url: string },
   botChallenge?: { vendor: string },
+  truncated = false,
 ): Finding[] {
   // Honestidade: se o alvo respondeu com desafio de bot-management, NÃO inferimos
   // "sem política/rastreadores" a partir da página de desafio (seria falso). Dizemos
@@ -119,8 +118,9 @@ export function checkLgpdLite(
   const out: Finding[] = []
   const h = html || ''
 
-  // 1) Link de política de privacidade
-  if (!PRIVACY_HINT.test(h)) {
+  // 1) Link de política de privacidade. Com a página lida só em parte (acima do teto), a
+  //    ausência não prova nada: o link costuma ficar no rodapé.
+  if (!truncated && !PRIVACY_HINT.test(h)) {
     out.push(lgpdFinding(
       saas, runId, 'lgpd-no-privacy-link', 'low',
       'Sem link visível de Política de Privacidade (LGPD-lite, beta)',
@@ -136,7 +136,7 @@ export function checkLgpdLite(
     out.push(lgpdFinding(
       saas, runId, 'lgpd-third-party-trackers', 'info',
       'Rastreadores de terceiros detectados (LGPD-lite, beta)',
-      `Detectei rastreadores: ${trackers.join(', ')}. Sob a LGPD, rastreamento exige base legal e cookies não-essenciais exigem consentimento PRÉVIO (Art. 7º/8º). ${hasConsent ? 'Detectei sinais de banner de consentimento (CMP) — confirme que ele bloqueia os trackers ANTES do aceite.' : 'NÃO detectei banner/CMP de consentimento no HTML — se os trackers acima carregam sem gate, provavelmente disparam ANTES de qualquer consentimento (Art. 7º/8º). Rode a análise com browser p/ confirmar.'} Heurística beta (não executa JS); informativo, não penaliza a nota.`,
+      `Detectei rastreadores: ${trackers.join(', ')}. Sob a LGPD, rastreamento exige base legal e cookies não-essenciais exigem consentimento PRÉVIO (Art. 7º/8º). ${hasConsent ? 'Detectei sinais de banner de consentimento (CMP) — confirme que ele bloqueia os trackers ANTES do aceite.' : truncated ? 'A página é grande demais e foi lida só em parte: não dá para dizer se há banner de consentimento.' : 'NÃO detectei banner/CMP de consentimento no HTML — se os trackers acima carregam sem gate, provavelmente disparam ANTES de qualquer consentimento (Art. 7º/8º). Rode a análise com browser p/ confirmar.'} Heurística beta (não executa JS); informativo, não penaliza a nota.`,
       'Garanta um banner de consentimento que bloqueie cookies/trackers não-essenciais até o aceite, base legal documentada, e uma Política de Privacidade clara.',
       `trackers: ${trackers.join(', ')}`,
     ))

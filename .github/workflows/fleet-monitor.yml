@@ -16,12 +16,13 @@ concurrency:
 jobs:
   monitor:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: pnpm/action-setup@v6.1.1 # versão vem do packageManager do package.json
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 · versão do pnpm vem do packageManager do package.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22   # o motor (node:sqlite/undici) pede >= 22
           cache: pnpm
@@ -50,7 +51,7 @@ jobs:
 
       - name: Publicar relatório no resumo do run
         if: always()
-        run: cat fleet-report.md >> "$GITHUB_STEP_SUMMARY" || true
+        run: if [ -f fleet-report.md ]; then cat fleet-report.md >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Persistir baseline na branch dedicada (nunca no master protegido)
         run: |
@@ -73,7 +74,7 @@ jobs:
       # `issues.create` cego abriria uma issue por DIA. Silêncio virou spam — nenhum serve.
       - name: Sincronizar issue de regressão (abrir / atualizar / fechar)
         if: always()
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs')

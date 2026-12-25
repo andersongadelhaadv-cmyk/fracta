@@ -1,6 +1,6 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory, StackType } from '@fracta/core'
 import { FractaHttpClient, SkippedCheck, stableFindingId } from '@fracta/core'
-import { analyzeCsp } from './csp.js'
+import { analyzeCsp, restrictsFraming } from './csp.js'
 export { analyzeCsp } from './csp.js'
 export type { CspIssue } from './csp.js'
 
@@ -11,6 +11,28 @@ export type { CspIssue } from './csp.js'
  * header duplicado idêntico é aceito, mas um valor conflitante ainda é flagrado.
  */
 const tokens = (v: string): string[] => v.split(',').map(s => s.trim()).filter(Boolean)
+
+/** 180 dias: abaixo disso a proteção expira entre visitas pouco frequentes. */
+const HSTS_MIN_MAX_AGE = 15_552_000
+
+/** max-age do HSTS em segundos; `null` = inválido. Só o primeiro header vale (RFC 6797, 8.1). */
+function hstsMaxAge(value: string): number | null {
+  for (const directive of value.split(',')[0].split(';')) {
+    const m = directive.trim().match(/^max-age\s*=\s*"?(\d+)"?$/i)
+    if (m) return Number(m[1])
+  }
+  return null
+}
+
+const REFERRER_POLICIES = new Set([
+  'no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin',
+  'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url',
+])
+
+/** O navegador usa o ÚLTIMO token que reconhece e ignora os demais. */
+function effectiveReferrerPolicy(value: string): string | undefined {
+  return tokens(value).map(t => t.toLowerCase()).filter(t => REFERRER_POLICIES.has(t)).pop()
+}
 
 /**
  * CDN/hosting providers that set the `server` header automatically.
@@ -154,37 +176,43 @@ const REQUIRED_HEADERS: Array<{
   name: string
   severity: Finding['severity']
   validate: (value: string) => boolean
-  message: string
+  missing: string
+  invalid: string
 }> = [
   {
     name: 'strict-transport-security',
     severity: 'high',
-    validate: v => v.includes('max-age='),
-    message: 'HSTS ausente ou sem max-age',
+    validate: v => (hstsMaxAge(v) ?? 0) > 0,
+    missing: 'Sem HSTS, o navegador aceita abrir o site por HTTP e a conexão pode ser interceptada.',
+    invalid: 'HSTS presente mas sem efeito: sem max-age válido (ou com max-age=0) o navegador não força HTTPS — equivale a não ter o header.',
   },
   {
     name: 'x-content-type-options',
     severity: 'medium',
     validate: v => { const t = tokens(v); return t.length > 0 && t.every(x => x.toLowerCase() === 'nosniff') },
-    message: 'X-Content-Type-Options ausente ou incorreto',
+    missing: 'Sem X-Content-Type-Options: nosniff, o navegador pode adivinhar o tipo do conteúdo e executar um arquivo como script.',
+    invalid: 'X-Content-Type-Options presente mas com valor diferente de nosniff — o navegador ignora.',
   },
   {
     name: 'x-frame-options',
     severity: 'medium',
     validate: v => { const t = tokens(v); return t.length > 0 && t.every(x => x.toUpperCase() === 'DENY' || x.toUpperCase() === 'SAMEORIGIN') },
-    message: 'X-Frame-Options ausente ou incorreto',
+    missing: 'Sem X-Frame-Options nem frame-ancestors restritivo no CSP, a página pode ser embutida em iframe por qualquer site (clickjacking).',
+    invalid: 'X-Frame-Options presente mas com valor que o navegador ignora (só DENY e SAMEORIGIN valem) e sem frame-ancestors restritivo no CSP.',
   },
   {
     name: 'referrer-policy',
     severity: 'low',
-    validate: v => v.length > 0,
-    message: 'Referrer-Policy ausente',
+    validate: v => !['unsafe-url', 'no-referrer-when-downgrade', undefined].includes(effectiveReferrerPolicy(v)),
+    missing: 'Referrer-Policy ausente: vale o padrão de cada navegador.',
+    invalid: 'Referrer-Policy fraca ou inválida: com unsafe-url ou no-referrer-when-downgrade, a URL completa (com parâmetros) vai para outros sites; valor desconhecido é ignorado.',
   },
   {
     name: 'permissions-policy',
     severity: 'low',
     validate: v => v.length > 0,
-    message: 'Permissions-Policy ausente',
+    missing: 'Permissions-Policy ausente',
+    invalid: 'Permissions-Policy vazia',
   },
 ]
 
@@ -215,7 +243,13 @@ export class HeadersAgent implements SecurityAgent {
       throw new SkippedCheck(`não foi possível conectar a ${target.url}: ${String(err)}`)
     }
 
+    // Página de erro do servidor/proxy não representa o site: não dá para dar nota a ela.
+    if (res.status >= 500) {
+      throw new SkippedCheck(`${target.url} respondeu HTTP ${res.status} — headers de uma página de erro não representam o site`, true)
+    }
+
     const headers = res.headers
+    const csp = (headers['content-security-policy'] ?? '').trim()
 
     const mk = (
       rule: string,
@@ -240,20 +274,34 @@ export class HeadersAgent implements SecurityAgent {
     })
 
     for (const rule of REQUIRED_HEADERS) {
+      // frame-ancestors tem precedência sobre X-Frame-Options em todo navegador atual.
+      if (rule.name === 'x-frame-options' && restrictsFraming(csp)) continue
       const value = headers[rule.name] ?? ''
       if (!value || !rule.validate(value)) {
         findings.push(mk(
           `header-missing:${rule.name}`,
           rule.severity,
-          `Security header ausente: ${rule.name}`,
-          rule.message,
+          `Security header ${value ? 'inválido ou fraco' : 'ausente'}: ${rule.name}`,
+          value ? rule.invalid : rule.missing,
           requiredHeaderRec(rule.name, target.stack ?? []),
+          value ? { evidence: `${rule.name}: ${value.slice(0, 200)}` } : {},
         ))
       }
     }
 
+    const hsts = headers['strict-transport-security'] ?? ''
+    const maxAge = hstsMaxAge(hsts)
+    if (maxAge !== null && maxAge > 0 && maxAge < HSTS_MIN_MAX_AGE) {
+      findings.push(mk(
+        'hsts-short-max-age', 'medium',
+        'HSTS com validade curta (menos de 180 dias)',
+        `O HSTS expira em ${maxAge} segundos. Quem volta ao site depois disso fica de novo sem a proteção na primeira conexão.`,
+        'Depois de confirmar que todo o domínio funciona em HTTPS, use max-age=31536000 (1 ano).',
+        { evidence: `strict-transport-security: ${hsts.slice(0, 200)}` },
+      ))
+    }
+
     // ── Content-Security-Policy: análise PROFUNDA (parseia a policy, não só presença) ──
-    const csp = (headers['content-security-policy'] ?? '').trim()
     const cspReportOnly = (headers['content-security-policy-report-only'] ?? '').trim()
     if (!csp && !cspReportOnly) {
       // Ausência = defesa-em-profundidade faltando → low (não é um buraco direto).
@@ -334,7 +382,9 @@ export class HeadersAgent implements SecurityAgent {
       extra?: Partial<Finding>,
     ) => Finding,
   ): Promise<void> {
-    const origins = ['https://evil.com', 'null']
+    // A terceira pega validação por prefixo/`includes`: https://alvo.com.evil.com passa por "alvo.com".
+    const lookalike = `https://${new URL(scope.target.url).hostname}.evil.com`
+    const origins = ['https://evil.com', 'null', lookalike]
 
     for (const origin of origins) {
       try {
@@ -344,6 +394,9 @@ export class HeadersAgent implements SecurityAgent {
         })
 
         const acao = res.headers['access-control-allow-origin'] ?? ''
+        const credentials = res.headers['access-control-allow-credentials']?.trim() === 'true'
+        const evidence = `Origin: ${origin} → Access-Control-Allow-Origin: ${acao}`
+          + (credentials ? ', Access-Control-Allow-Credentials: true' : '')
 
         if (acao === '*') {
           findings.push(mk(
@@ -358,18 +411,23 @@ export class HeadersAgent implements SecurityAgent {
             },
           ))
           break // wildcard é estável independente da origem testada
-        } else if (acao === origin && origin !== 'null') {
+        } else if (acao === origin && (credentials || origin !== 'null')) {
+          const [rule, what] = origin === 'null'
+            ? ['cors-null-origin', 'aceita a origem null (iframe em sandbox de qualquer site)']
+            : origin === lookalike
+              ? ['cors-origin-lookalike', 'aceita origem que apenas começa com o domínio do alvo']
+              : ['cors-reflect', 'reflete origem arbitrária']
           findings.push(mk(
-            'cors-reflect',
-            'medium',
-            'CORS reflete origem arbitrária',
-            'O servidor reflete qualquer origem recebida no Access-Control-Allow-Origin.',
-            'Use uma allowlist explícita de origens no CORS config.',
-            {
-              evidence: `Origin: ${origin} → Access-Control-Allow-Origin: ${acao}`,
-              references: ['https://owasp.org/www-community/attacks/CORS_OriginHeaderScrutiny'],
-            },
+            rule,
+            credentials ? 'high' : 'low',
+            `CORS ${what}${credentials ? ' com credenciais' : ''}`,
+            credentials
+              ? 'Um site malicioso consegue fazer requisições com a sessão da vítima e LER a resposta, inclusive dados da conta.'
+              : 'Sem Access-Control-Allow-Credentials o navegador não expõe respostas autenticadas por cookie, mas a política está mais aberta do que o necessário.',
+            'Use uma allowlist explícita de origens no CORS config, com comparação exata.',
+            { evidence, references: ['https://owasp.org/www-community/attacks/CORS_OriginHeaderScrutiny'] },
           ))
+          if (rule === 'cors-reflect') break // quem reflete tudo também aceita as próximas: mesma causa
         }
       } catch { /* timeout ou rede — ignora esta origem */ }
     }

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Wordmark } from '@/components/Wordmark'
+import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { getAllPosts } from '@/lib/blog'
 
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 
 function fmtDate(iso: string): string {
   try {
-    return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+    return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
   } catch {
     return iso
   }
@@ -33,13 +33,7 @@ export default function BlogIndex() {
 
   return (
     <main className="relative min-h-screen">
-      <header className="mx-auto flex max-w-content items-center justify-between px-5 py-5">
-        <Link href="/"><Wordmark className="text-base" /></Link>
-        <nav className="flex items-center gap-5 text-sm text-muted">
-          <Link href="/blog" className="text-text">blog</Link>
-          <Link href="/" className="font-mono text-xs text-accent hover:underline">analisar um site →</Link>
-        </nav>
-      </header>
+      <Header />
 
       {/* cabeçalho da seção */}
       <section className="relative overflow-hidden border-b border-border">

@@ -28,6 +28,12 @@ function findingKey(f: Finding): string {
   return f.id && f.id.length > 0 ? f.id : `${f.severity}::${f.title}`
 }
 
+/** Todo check que rodou em `current` também rodou em `reference`? Senão, o que ele acha parece novo sem ser. */
+export function coversChecks(reference: PassiveScanResult, current: PassiveScanResult): boolean {
+  const ran = new Set(reference.checks.filter((c) => c.status === 'ok').map((c) => c.name))
+  return current.checks.every((c) => c.status !== 'ok' || ran.has(c.name))
+}
+
 export function diffScans(previous: PassiveScanResult, current: PassiveScanResult): ScanDiff {
   const prevKeys = new Set(previous.findings.map(findingKey))
   const currKeys = new Set(current.findings.map(findingKey))
@@ -45,8 +51,10 @@ export function diffScans(previous: PassiveScanResult, current: PassiveScanResul
 
   const findingsChanged = newFindings.length > 0 || resolvedFindings.length > 0
   const changed = gradeDelta === 'worsened' || gradeDelta === 'improved' || findingsChanged
-  // Regressão só quando piora medível: nota caiu OU achado novo. 'unknown' nunca regride.
-  const regressed = gradeDelta === 'worsened' || newFindings.length > 0
+  // Regressão só quando piora medível: nota caiu OU achado novo acima de `info`. 'unknown'
+  // nunca regride: contra um scan inconclusivo, todo achado antigo pareceria novo.
+  const comparable = gradeDelta !== 'unknown' && previous.engine === current.engine && coversChecks(previous, current)
+  const regressed = comparable && (gradeDelta === 'worsened' || newFindings.some((f) => f.severity !== 'info'))
 
   return {
     url: current.url,

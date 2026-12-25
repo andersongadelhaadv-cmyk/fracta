@@ -1,5 +1,13 @@
 import type { PassiveScanResult } from '@fracta/web-scan'
 
+const CHECK_LABEL: Record<string, string> = {
+  'security-headers': 'Headers de segurança',
+  https: 'HTTPS e certificado',
+  'http-redirect': 'Redirecionamento de HTTP para HTTPS',
+  'cookies+lgpd': 'Cookies e sinais de LGPD',
+  'email-dns': 'Proteção de e-mail (SPF, DMARC, DKIM)',
+}
+
 /**
  * A honestidade como UI: veredito inconclusivo e checks que não rodaram aparecem
  * explicitamente — JAMAIS como verde. "Ausência de achado não é segurança."
@@ -24,7 +32,7 @@ export function Honesty({ result }: { result: PassiveScanResult }) {
           <ul className="mt-1 space-y-0.5 text-sm text-muted">
             {skipped.map((c) => (
               <li key={c.name} className="font-mono text-xs">
-                <span className="text-faint">○</span> {c.name} — não verificado
+                <span className="text-faint">○</span> {CHECK_LABEL[c.name] ?? c.name} — não verificado
               </li>
             ))}
           </ul>

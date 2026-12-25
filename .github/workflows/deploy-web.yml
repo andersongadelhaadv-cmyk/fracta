@@ -19,24 +19,25 @@ env:
 jobs:
   build-push:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: apps/web/Dockerfile
@@ -50,6 +51,7 @@ jobs:
   deploy:
     needs: build-push
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: read
@@ -62,8 +64,10 @@ jobs:
           # ssh-keyscan flaka de forma transitória — tenta algumas vezes
           for i in 1 2 3 4 5; do
             ssh-keyscan -H ${{ secrets.WEB_VPS_HOST }} >> ~/.ssh/known_hosts && break
-            echo "ssh-keyscan tentativa $i falhou; retry em 5s"; sleep 5
+            echo "ssh-keyscan tentativa $i falhou; retry em $((i * 10))s"; sleep $((i * 10))
           done
+          # Sem host key, falha AQUI, com o motivo certo (como no deploy-vps.yml).
+          test -s ~/.ssh/known_hosts || { echo "::error::ssh-keyscan falhou 5x — VPS inacessível ou rate-limit de SSH."; exit 1; }
 
       # Login GHCR ISOLADO (config temporário) com o GITHUB_TOKEN efêmero — lê o
       # pacote do próprio repo sem tocar a credencial GHCR compartilhada da VPS

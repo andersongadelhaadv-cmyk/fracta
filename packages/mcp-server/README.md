@@ -21,6 +21,8 @@ Requer Node 20+.
 - **`scan_target`** / `test_auth` / `test_idor` / `check_headers` — scan completo/escopado de um alvo do `targets.yaml`.
 - **`get_findings`** / `generate_report` — findings e relatório do último scan.
 
+As respostas citam os checks que **não** rodaram, e falha de ferramenta vem com `isError: true`. `check_headers` com URL direta só alcança host público; para testar `localhost` ou alvo interno, declare-o no `targets.yaml`.
+
 Detecção 100% determinística; borda LLM opt-in (zero token por padrão).
 
 MIT © Anderson Gadelha

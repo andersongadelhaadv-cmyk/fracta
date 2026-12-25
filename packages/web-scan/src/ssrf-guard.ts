@@ -24,7 +24,7 @@ function inV4(ip: number, cidr: string): boolean {
 
 const V4_BLOCKED = [
   '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
-  '172.16.0.0/12', '192.0.0.0/24', '192.168.0.0/16', '198.18.0.0/15',
+  '172.16.0.0/12', '192.0.0.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15',
   '224.0.0.0/4', '240.0.0.0/4', '255.255.255.255/32',
 ]
 
@@ -98,6 +98,8 @@ function isBlockedV6Bytes(b: number[]): boolean {
   if (allZero(b, 0, 15) && (b[15] === 0 || b[15] === 1)) return true
   // link-local fe80::/10
   if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return true
+  // site-local fec0::/10 (deprecado, ainda roteável em redes internas)
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0xc0) return true
   // ULA fc00::/7 (inclui fd00::/8, AWS IMDS v6 fd00:ec2::254)
   if ((b[0] & 0xfe) === 0xfc) return true
   // multicast ff00::/8
@@ -111,6 +113,11 @@ function isBlockedV6Bytes(b: number[]): boolean {
   if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && allZero(b, 4, 12)) {
     return isBlockedV4Int(embeddedV4(12))
   }
+  // NAT64 de uso local 64:ff9b:1::/48 e Teredo 2001::/32: túneis, nunca um site público
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b[4] === 0x00 && b[5] === 0x01) return true
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3] === 0x00) return true
+  // SIIT ::ffff:0:a.b.c.d
+  if (allZero(b, 0, 8) && b[8] === 0xff && b[9] === 0xff && b[10] === 0 && b[11] === 0) return isBlockedV4Int(embeddedV4(12))
   // 6to4 2002::/16 (v4 nos bytes 2–5)
   if (b[0] === 0x20 && b[1] === 0x02) {
     return isBlockedV4Int(embeddedV4(2))
@@ -145,6 +152,21 @@ const BLOCKED_PORTS = new Set([
 ])
 
 /**
+ * A página sem o que pode ser segredo: `?token=…&email=…`, fragmento e `user:senha@`.
+ * O relatório é público por link; a query quase nunca muda os headers do site.
+ */
+export function withoutSecrets(url: URL): string {
+  const clean = new URL(url)
+  clean.search = clean.hash = clean.username = clean.password = ''
+  return clean.toString()
+}
+
+/** true = porta de serviço interno comum. Vale na URL informada E em cada hop de redirect. */
+export function isBlockedPort(port: string | number | null | undefined): boolean {
+  return !!port && BLOCKED_PORTS.has(Number(port))
+}
+
+/**
  * Valida uma URL de scan ANTES de qualquer fetch. Sem esquema → assume https.
  * Recusa: esquema != http/https; credenciais embutidas (userinfo); porta de
  * serviço interno; host que resolve (ou é literal) p/ IP interno; host sem
@@ -173,7 +195,7 @@ export async function validateScanUrl(
   if (url.username || url.password) {
     throw new SsrfError('Credenciais embutidas na URL não são permitidas')
   }
-  if (url.port && BLOCKED_PORTS.has(Number(url.port))) {
+  if (isBlockedPort(url.port)) {
     throw new SsrfError(`Porta não permitida: ${url.port} (serviço interno)`)
   }
   if (url.hostname.length > 253) {

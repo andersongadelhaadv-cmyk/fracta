@@ -1,3 +1,4 @@
+import { chmodSync, closeSync, openSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite'
 import type { Finding, FindingStatus, FindingStore, AuditReport } from '@fracta/core'
@@ -27,6 +28,17 @@ function loadSqlite(): typeof import('node:sqlite') {
 }
 
 /**
+ * O banco guarda o relatório inteiro, com evidência: só o dono lê. O SQLite cria o -wal
+ * e o -shm com a mesma permissão do banco, então basta acertar o arquivo antes de abrir.
+ */
+function restrictToOwner(path: string): void {
+  try {
+    closeSync(openSync(path, 'a', 0o600))
+    chmodSync(path, 0o600)
+  } catch { /* fs read-only ou arquivo de outro dono: quem decide o erro é a abertura do banco */ }
+}
+
+/**
  * Persistência do histórico de findings — habilita regressão e supressão entre
  * execuções (Fase 2 do REFACTOR_PLAN). Usa o SQLite embutido do Node (`node:sqlite`,
  * Node >= 22.5): sem servidor e sem dependência nativa para compilar, o que casa com
@@ -38,6 +50,7 @@ export class SqliteFindingStore implements FindingStore {
 
   constructor(path = './fracta-state.db') {
     const { DatabaseSync } = loadSqlite()
+    if (path !== ':memory:') restrictToOwner(path)
     this.db = new DatabaseSync(path)
     if (path !== ':memory:') {
       try { this.db.exec('PRAGMA journal_mode = WAL') } catch { /* fs read-only: segue sem WAL */ }
@@ -68,23 +81,33 @@ export class SqliteFindingStore implements FindingStore {
       );
       CREATE INDEX IF NOT EXISTS idx_ar_saas_ts ON audit_run (saas, timestamp);
     `)
+    // Banco criado antes da coluna `agent`: a linha sem agente só volta a poder ser
+    // resolvida depois que o achado reaparecer e registrar quem o produziu.
+    const cols = this.db.prepare('PRAGMA table_info(finding_history)').all() as Array<{ name: string }>
+    if (!cols.some(c => c.name === 'agent')) this.db.exec('ALTER TABLE finding_history ADD COLUMN agent TEXT')
   }
 
-  applyStatus(saas: string, findings: Finding[], suppressions: string[] = []): Finding[] {
+  applyStatus(
+    saas: string,
+    findings: Finding[],
+    suppressions: string[] = [],
+    completedAgents?: string[],
+  ): Finding[] {
     const supp = new Set(suppressions)
     const now = new Date().toISOString()
 
     const getRow = this.db.prepare('SELECT resolved FROM finding_history WHERE id = ? AND saas = ?')
     const upsert = this.db.prepare(`
-      INSERT INTO finding_history (id, saas, camada, severidade, first_seen, last_seen, resolved, suppressed)
-      VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+      INSERT INTO finding_history (id, saas, camada, severidade, first_seen, last_seen, resolved, suppressed, agent)
+      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
       ON CONFLICT(id, saas) DO UPDATE SET
         last_seen = excluded.last_seen,
         resolved = 0,
         severidade = excluded.severidade,
-        suppressed = excluded.suppressed
+        suppressed = excluded.suppressed,
+        agent = excluded.agent
     `)
-    const listOpen = this.db.prepare('SELECT id FROM finding_history WHERE saas = ? AND resolved = 0')
+    const listOpen = this.db.prepare('SELECT id, agent FROM finding_history WHERE saas = ? AND resolved = 0')
     const markResolved = this.db.prepare('UPDATE finding_history SET resolved = 1 WHERE id = ? AND saas = ?')
 
     const result: Finding[] = []
@@ -110,15 +133,19 @@ export class SqliteFindingStore implements FindingStore {
           now,
           now,
           isSuppressed ? 1 : 0,
+          f.agent,
         )
         result.push({ ...f, status })
       }
 
       // Findings que estavam abertos no histórico e NÃO apareceram agora → resolvidos.
-      // Se voltarem num run futuro, serão detectados como regressão.
-      const openRows = listOpen.all(saas) as Array<{ id: string }>
+      // Se voltarem num run futuro, serão detectados como regressão. Agente que não
+      // terminou `ok` (scan parcial, pulado, erro) não prova que o achado sumiu.
+      const completed = completedAgents && new Set(completedAgents)
+      const openRows = listOpen.all(saas) as Array<{ id: string; agent: string | null }>
       for (const row of openRows) {
-        if (!presentIds.has(row.id)) markResolved.run(row.id, saas)
+        if (presentIds.has(row.id)) continue
+        if (!completed || (row.agent !== null && completed.has(row.agent))) markResolved.run(row.id, saas)
       }
 
       this.db.exec('COMMIT')

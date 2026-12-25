@@ -37,14 +37,11 @@ author's own SaaS portfolio (DoutorINSS, Veredicto, Tribux, IATech).
 - **LLM only at the edge** — detection is 100% deterministic. The optional LLM
   pass only *prioritizes* findings and *drafts* gated fixes; it never decides a
   vulnerability, changes a severity, applies a fix, or touches the target.
-- **Measured, not just claimed** — accuracy is benchmarked, not asserted. On a
-  24-case corpus labeled from external ground truth (CSP spec / OWASP / MDN),
-  the passive CSP + cookie checks score **100% precision / 100% recall** — with
-  zero false positives and no known coverage gaps. The corpus is honest by design:
-  any rule we didn't cover would show up as a false negative (the number isn't 100%
-  by construction). See [`packages/web-scan/BENCHMARK.md`](packages/web-scan/BENCHMARK.md)
-  (reproducible; runs in CI as a regression guard).
-  Disable it (`--no-llm` / no API key) and detection is unchanged.
+- **Regression-tested detection** — the passive CSP + cookie checks run in CI against
+  24 labeled cases (CSP spec / OWASP / MDN). That guards against regressions; it is
+  **not** an accuracy estimate for real sites. The repository-level benchmark, including
+  what we still miss, is in [`bench/report/report.md`](bench/report/report.md).
+  See [`packages/web-scan/BENCHMARK.md`](packages/web-scan/BENCHMARK.md).
 - **TypeScript end-to-end** — agents, orchestrator, CLI and MCP server share the
   same `Finding` / `AuditReport` shape. No JSON-by-convention.
 - **MCP-native** — every scan tool is exposed through the
@@ -98,8 +95,14 @@ cp configs/targets.yaml configs/targets.local.yaml   # aponte para staging
 pnpm --filter fractascan exec fracta scan --config ./configs/targets.local.yaml --target exemplo-saas --depth full
 ```
 
-Reports land in `./fracta-reports/<slug>-<timestamp>.md` and `.json` — identical
-in content (the JSON is the persisted `AuditReport` that feeds a future panel).
+Reports land in `./fracta-reports/<slug>-<timestamp>-<run>.md`, `.json` and `.sarif`,
+readable only by their owner (mode `0600`), because evidence can carry sensitive data.
+The JSON is the persisted `AuditReport`.
+
+`scan` exits `0` only when the verdict is `passed`. It exits `1` on `failed` and on
+`inconclusive`: target unreachable, a check that crashed, or no check that ran to the
+end. An unknown agent name in `agents:` or an unknown severity is a configuration
+error, never a silent pass; upper/lower case does not matter.
 
 ### Scan flags
 
@@ -109,15 +112,15 @@ in content (the JSON is the persisted `AuditReport` that feeds a future panel).
 | `-c, --config` | `./configs/targets.yaml` | Path to the targets file.                             |
 | `-d, --depth`  | `full`                | `quick` \| `full` \| `paranoid`.                         |
 | `-o, --output` | `./fracta-reports`    | Report output directory.                                 |
-| `--state`      | `./fracta-state.db`   | SQLite file holding cross-run regression/suppression state. |
-| `--no-state`   | off                   | Disable cross-run state (no regression/suppression).     |
-| `--no-llm`     | off                   | Disable the LLM edge (prioritization + fix drafting).    |
-| `--fail-on`    | `critical,high`       | Severities that cause `exit(1)`.                         |
+| `--state`      | `./fracta-state.db`   | SQLite file holding cross-run regression state. |
+| `--no-state`   | off                   | Disable cross-run state (no regression tracking; suppressions still apply). |
+| `--llm`        | off                   | Opt in to the LLM edge. Sends masked findings to Anthropic. |
+| `--fail-on`    | `critical,high`       | Severities that cause `exit(1)`. Unknown or empty is an error. |
 | `--docs-path`  | `./`                  | Repository path for the docs audit.                      |
 | `-v, --verbose`| off                   | Verbose output.                                          |
 
-The LLM edge activates only when `ANTHROPIC_API_KEY` is set **and** `--no-llm`
-was not passed (model overridable via `FRACTA_LLM_MODEL`, default
+The LLM edge activates only when you pass `--llm` **and** `ANTHROPIC_API_KEY` is
+set (model overridable via `FRACTA_LLM_MODEL`, default
 `claude-opus-4-8`). Repository-based agents activate per target by the optional
 `repoPath`, `infra`, and `frontend` fields in `targets.yaml`; absent input means
 those checks are reported as `skipped`, never as "safe".
@@ -165,7 +168,9 @@ when a mandatory `repoPath` is inaccessible, and marking dependent checks
 + try/catch → a `CheckResult` of `ok | error | skipped`), so one failing check
 never derails the others. The `@fracta/store` layer applies cross-run status
 (open / regression / suppressed) before the report is assembled, sorted by
-severity, and graded `passed/failed` from the `failOn` list.
+severity, and graded `passed/failed/inconclusive` from the `failOn` list. A finding is
+marked resolved only when the agent that produced it finished `ok` in the current run,
+so a partial scan never creates false regressions.
 
 ## Packages
 

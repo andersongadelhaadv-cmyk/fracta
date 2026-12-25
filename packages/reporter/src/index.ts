@@ -47,15 +47,19 @@ export class FractaReporter {
       .replace('T', '_')
       .substring(0, 19)
 
-    const baseName = `${slug}-${ts}`
+    // O runId evita que dois scans do mesmo alvo no mesmo segundo se sobrescrevam.
+    const run = report.runId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)
+    const baseName = `${slug}-${ts}-${run}`
     const mdPath = join(this.outputDir, `${baseName}.md`)
     const jsonPath = join(this.outputDir, `${baseName}.json`)
     // SARIF sempre emitido → pronto pra subir no GitHub Code Scanning (control de CI).
     const sarifPath = join(this.outputDir, `${baseName}.sarif`)
 
-    await writeFile(mdPath, this.buildMarkdown(report), 'utf-8')
-    await writeFile(jsonPath, JSON.stringify(report, null, 2), 'utf-8')
-    await writeFile(sarifPath, JSON.stringify(toSarif(report, { toolVersion: this.toolVersion }), null, 2), 'utf-8')
+    // Só o dono lê: a evidência pode trazer dado sensível do alvo.
+    const priv = { encoding: 'utf-8', mode: 0o600 } as const
+    await writeFile(mdPath, this.buildMarkdown(report), priv)
+    await writeFile(jsonPath, JSON.stringify(report, null, 2), priv)
+    await writeFile(sarifPath, JSON.stringify(toSarif(report, { toolVersion: this.toolVersion }), null, 2), priv)
 
     return { mdPath, jsonPath, sarifPath }
   }
@@ -76,7 +80,9 @@ export class FractaReporter {
     const severities: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
     const grouped = new Map<Severity, Finding[]>()
     for (const s of severities) grouped.set(s, [])
-    for (const f of report.findings) grouped.get(f.severity)!.push(f)
+    const ativos = report.findings.filter(f => f.status !== 'suppressed')
+    const suprimidos = report.findings.filter(f => f.status === 'suppressed')
+    for (const f of ativos) grouped.get(f.severity)!.push(f)
 
     let md = `# 🛡️ Fracta — Relatório de Segurança\n\n`
 
@@ -144,6 +150,13 @@ export class FractaReporter {
       }
     }
 
+    if (suprimidos.length > 0) {
+      md += `## 🔇 Suprimidos (${suprimidos.length})\n\n`
+      md += `> Marcados como falso-positivo em \`config.suppressions\`. Fora do resumo, do scorecard e do veredito.\n\n`
+      for (const f of suprimidos) md += `- **${f.title}** (\`${f.agent}\`, ${f.severity}, id \`${f.id}\`)\n`
+      md += `\n`
+    }
+
     if (isAuditReport(report)) {
       md += this.buildTransparencySection(report)
     }
@@ -165,16 +178,22 @@ export class FractaReporter {
    * que uma lista. Classificação por sinal explícito (CWE/OWASP), nunca chute.
    */
   private buildOwaspScorecard(report: ScanReport | AuditReport): string {
-    const rows = buildScorecard(report.findings)
+    const rows = buildScorecard(report.findings, isAuditReport(report) ? report.checks : [])
     const owasp = rows.filter(r => /^A\d\d$/.test(r.id))
-    const limpas = owasp.filter(r => r.count === 0).length
+    const limpas = owasp.filter(r => r.count === 0 && r.verified).length
+    const naoVerificadas = owasp.filter(r => r.count === 0 && !r.verified).length
     const emoji: Record<string, string> = { critical: '🔴', high: '🟠', medium: '🟡', low: '🔵', info: '⚪', none: '✅' }
 
     let md = `## 🎯 Postura por OWASP Top 10 (2021)\n\n`
-    md += `Limpo em **${limpas}/10** categorias. Classificação por sinal explícito (CWE/OWASP-API); o que não tem sinal confiável fica em "Não classificado" (honestidade > cobertura fake).\n\n`
+    md += `Limpo em **${limpas}/10** categorias`
+    if (naoVerificadas > 0) md += `; **${naoVerificadas} não verificada(s)** (nenhum check da categoria rodou, o que não significa "seguro")`
+    md += `. Classificação por sinal explícito (CWE/OWASP-API); o que não tem sinal confiável fica em "Não classificado" (honestidade > cobertura fake).\n\n`
     md += `| Categoria | Achados | Pior | Status |\n|---|---|---|---|\n`
     for (const r of rows) {
-      const status = r.maxSeverity === 'none' ? '✅ sem achados' : `${emoji[r.maxSeverity]} ${r.maxSeverity}`
+      const parcial = r.notRun.length > 0 ? ` (parcial: ${r.notRun.join(', ')} não rodou)` : ''
+      const status = r.maxSeverity !== 'none'
+        ? `${emoji[r.maxSeverity]} ${r.maxSeverity}`
+        : r.verified ? `✅ sem achados${parcial}` : '⊘ não verificado'
       md += `| ${r.id} — ${r.name} | ${r.count} | ${r.maxSeverity === 'none' ? '—' : r.maxSeverity} | ${status} |\n`
     }
     return md + '\n'
@@ -189,7 +208,9 @@ export class FractaReporter {
         ? 'o repositório obrigatório está inacessível — não houve o que auditar.'
         : comErro.length > 0
           ? `${comErro.length} verificação(ões) falhou(aram) com erro (${comErro.join(', ')}) — essa(s) dimensão(ões) NÃO foi(ram) medida(s).`
-          : 'o alvo não pôde ser exercido nesta execução.'
+          : !report.checks.some(c => c.status === 'ok')
+            ? 'nenhuma verificação rodou (todas puladas ou nenhuma selecionada).'
+            : 'o alvo não pôde ser exercido nesta execução.'
     let md = `> ⚠️ **Veredito INCONCLUSIVO:** ${motivo}\n`
     md += `> **Ausência de achados aqui NÃO significa "seguro"** — apenas que a auditoria não rodou de ponta a ponta.\n`
     md += `> Garanta que o alvo está no ar e rode de novo.\n\n`
@@ -203,7 +224,8 @@ export class FractaReporter {
    * Nunca inventa nada — só referencia findings que existem no relatório.
    */
   private buildPriorityBlock(report: ScanReport | AuditReport): string {
-    const byId = new Map(report.findings.map(f => [f.id, f]))
+    const ativos = report.findings.filter(f => f.status !== 'suppressed')
+    const byId = new Map(ativos.map(f => [f.id, f]))
     const prioritization = isAuditReport(report) ? report.prioritization : undefined
 
     // Caminho LLM: ordem explícita de findings ids.
@@ -228,7 +250,7 @@ export class FractaReporter {
 
     // Caminho determinístico: destaca critical + high CONFIRMADOS (confiança ≥ média) no
     // topo. Achado de confiança baixa aparece na sua seção, mas não é "ação prioritária".
-    const topo = report.findings.filter(
+    const topo = ativos.filter(
       f => (f.severity === 'critical' || f.severity === 'high') && f.confidence !== 'low',
     )
     if (topo.length === 0) return ''

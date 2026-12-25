@@ -34,7 +34,9 @@ function badgeSvg(grade: string | null): string {
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ shareId: string }> }) {
   const { shareId } = await params
   const store = getStore()
-  const result = store?.getByShareId(shareId) ?? null
+  const shared = store?.getByShareId(shareId) ?? null
+  // O badge vive no site do cliente: mostra a nota de HOJE, não a do dia em que foi copiado.
+  const result = shared && (store?.getLatestConclusive(shared.url)?.result ?? shared)
   const grade = result ? result.grade : null
   // Medição agregada: um badge embutido foi servido (sinal de distribuição/backlink).
   if (result) store?.bump('badge_served')

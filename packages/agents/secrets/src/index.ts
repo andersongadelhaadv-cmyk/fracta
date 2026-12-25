@@ -196,7 +196,12 @@ export class SecretsAgent implements SecurityAgent {
       // Nada de higiene E gitleaks pulado → honestamente "não rodou" (não inventa verde).
       // Marca como DEGRADADO (capacidade faltando, não "não-aplicável") para o topo do
       // relatório virar "COM RESSALVAS", nunca um verde limpo (🧭-A).
-      if (findings.length === 0) throw new SkippedCheck(gitleaksSkip.motivo, true)
+      // Achado `low` (ex.: falta de .env.example) também não basta para o check sair "ok" e
+      // esconder a ressalva: ele vai junto no motivo.
+      if (findings.every(f => f.severity === 'low')) {
+        const hygiene = findings.map(f => f.title).join('; ')
+        throw new SkippedCheck(gitleaksSkip.motivo + (hygiene ? `. Higiene: ${hygiene}` : ''), true)
+      }
       // Há achados de higiene: entrega a rede de segurança, mas registra em INFO que
       // os segredos VERSIONADOS não foram escaneados — ausência de achado ≠ seguro.
       findings.unshift(this.gitleaksSkipFinding(scope, gitleaksSkip.motivo))

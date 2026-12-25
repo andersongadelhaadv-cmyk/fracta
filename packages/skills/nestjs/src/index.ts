@@ -1,5 +1,5 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory } from '@fracta/core'
-import { FractaHttpClient, stableFindingId } from '@fracta/core'
+import { FractaHttpClient, stableFindingId, describeBody } from '@fracta/core'
 
 const SWAGGER_PATHS = [
   '/api', '/api/docs', '/api/swagger', '/api-docs', '/api-json',
@@ -68,7 +68,7 @@ export class NestJSSkill implements SecurityAgent {
             title: `Swagger/OpenAPI exposto: ${path}`,
             description: `${path} retornou conteúdo de documentação Swagger/OpenAPI. Em produção, isso vaza estrutura completa da API (rotas, params, schemas) e facilita enumeração de endpoints para um atacante.`,
             endpoint: path,
-            evidence: `GET ${path} → HTTP 200 (${res.raw.length} bytes)\n${res.raw.substring(0, 200).replace(/\s+/g, ' ').trim()}`,
+            evidence: `GET ${path} → HTTP 200 (${describeBody(res.raw)})`,
             recommendation: 'Desative Swagger em produção:\n```typescript\nif (process.env.NODE_ENV !== \'production\') {\n  const config = new DocumentBuilder().setTitle(\'API\').build();\n  SwaggerModule.setup(\'api\', app, SwaggerModule.createDocument(app, config));\n}\n```',
             references: [
               'https://docs.nestjs.com/openapi/introduction',
@@ -106,7 +106,7 @@ export class NestJSSkill implements SecurityAgent {
             title: `Health endpoint vaza informação sensível: ${path}`,
             description: `${path} retornou corpo contendo padrão sensível (${leaked.source}). Health endpoints públicos não devem expor env vars, paths de filesystem ou credenciais.`,
             endpoint: path,
-            evidence: `GET ${path} → HTTP 200\n${res.raw.substring(0, 300).replace(/\s+/g, ' ').trim()}`,
+            evidence: `GET ${path} → HTTP 200 (${describeBody(res.raw)})`,
             recommendation: 'Use @nestjs/terminus com indicators mínimos (db ping, memory) e nunca inclua env/configs no payload:\n```typescript\n@Get(\'health\')\n@HealthCheck()\ncheck() {\n  return this.health.check([() => this.db.pingCheck(\'database\')]);\n}\n```',
             references: ['https://docs.nestjs.com/recipes/terminus'],
             createdAt: new Date(),
