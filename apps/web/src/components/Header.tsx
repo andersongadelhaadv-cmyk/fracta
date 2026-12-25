@@ -8,6 +8,7 @@ import { REPO_URL } from '@/lib/config'
 const NAV_LINKS = [
   { href: '/#medimos', label: 'o que medimos' },
   { href: '/mcp', label: 'editor & CLI' },
+  { href: '/docs/api', label: 'API' },
   { href: '/blog', label: 'blog' },
 ] as const
 

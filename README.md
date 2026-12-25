@@ -69,7 +69,17 @@ fracta scan --config ./targets.yaml --target meu-saas
 
 O `targets.yaml` declara o alvo (url de staging, `stack`, `repoPath` opcional para o SAST). Modelo em [`configs/targets.yaml`](configs/targets.yaml).
 
-> Só quer o **scan passivo de uma URL pública** (headers/TLS/cookies/LGPD/DNS/CSP), sem setup? Use **[fracta.pro](https://fracta.pro)** ou o MCP abaixo.
+> Só quer o **scan passivo de uma URL pública** (headers/TLS/cookies/LGPD/DNS/CSP), sem setup? Use **[fracta.pro](https://fracta.pro)**, a API ou o MCP abaixo.
+
+### API pública — sem chave, sem cadastro
+
+```bash
+curl -s https://fracta.pro/api/v1/scan \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://example.com"}'
+```
+
+Devolve nota A–F, pontuação e cada achado com a correção, em JSON. Limite de 10 análises a cada 10 minutos por IP. Documentação: [fracta.pro/docs/api](https://fracta.pro/docs/api) · [openapi.json](https://fracta.pro/openapi.json).
 
 ### MCP — Claude Code / Cursor (config de 1 linha)
 

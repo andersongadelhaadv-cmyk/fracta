@@ -1,4 +1,11 @@
-export interface RateLimitResult { allowed: boolean; retryAfterMs: number }
+export interface RateLimitResult {
+  allowed: boolean
+  retryAfterMs: number
+  /** Usos que ainda cabem na janela. */
+  remaining: number
+  /** Quando o uso mais antigo sai da janela e devolve uma vaga. */
+  resetMs: number
+}
 
 interface Opts { limit: number; windowMs: number; now?: () => number }
 
@@ -26,12 +33,12 @@ export class InMemoryRateLimiter {
     const cutoff = t - this.opts.windowMs
     const arr = (this.hits.get(key) ?? []).filter((ts) => ts > cutoff)
     if (arr.length >= this.opts.limit) {
-      const retryAfterMs = arr[0] + this.opts.windowMs - t
+      const retryAfterMs = Math.max(0, arr[0] + this.opts.windowMs - t)
       this.hits.set(key, arr)
-      return { allowed: false, retryAfterMs: Math.max(0, retryAfterMs) }
+      return { allowed: false, retryAfterMs, remaining: 0, resetMs: retryAfterMs }
     }
     arr.push(t)
     this.hits.set(key, arr)
-    return { allowed: true, retryAfterMs: 0 }
+    return { allowed: true, retryAfterMs: 0, remaining: this.opts.limit - arr.length, resetMs: arr[0] + this.opts.windowMs - t }
   }
 }
