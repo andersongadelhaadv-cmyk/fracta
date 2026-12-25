@@ -36,10 +36,10 @@ export const openapi = {
         requestBody: { required: true, content: json({ type: 'object', required: ['url'], properties: { url: { type: 'string', maxLength: 2048, examples: ['https://example.com'] } } }) },
         responses: {
           200: { description: 'Relatório. `grade` e `score` vêm nulos quando `verdict` é `inconclusive`.', headers: quota, content: json({ allOf: [ref('Report'), { type: 'object', required: ['cached'], properties: { cached: { type: 'boolean' } } }] }) },
-          400: error('Pedido inválido ou endereço recusado'),
+          400: { ...error('Pedido inválido ou endereço recusado'), headers: quota },
           429: { ...error('Limite de uso atingido'), headers: { ...quota, ...wait } },
           500: error('Erro interno'),
-          502: error('A análise falhou'),
+          502: { ...error('A análise falhou'), headers: quota },
           503: { ...error('Servidor ocupado'), headers: { ...quota, ...wait } },
         },
       },
