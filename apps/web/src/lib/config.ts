@@ -4,6 +4,9 @@ export const CACHE_TTL_MS = 60 * 60 * 1000 // 1h
 /** Rate-limit por IP (anti-abuso/recon). Conservador no v1. */
 export const RATE_LIMIT = { limit: 10, windowMs: 10 * 60 * 1000 } // 10 análises / 10 min
 
+/** Análises novas (fora do cache) por site analisado, somando todos os visitantes. Reduz o uso do Fracta contra um alvo; subdomínios contam à parte. */
+export const TARGET_RATE_LIMIT = { limit: 20, windowMs: 10 * 60 * 1000 }
+
 /** Caminho do SQLite (volume na VPS). */
 export const DB_PATH = process.env.FRACTA_WEB_DB ?? './fracta-web.db'
 

@@ -4,7 +4,7 @@ import { getStore } from '@/lib/scan-store'
 import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
 import { rateLimiter } from '@/lib/rate-limit'
-import { getClientIp } from '@/lib/client-ip'
+import { getClientIp, rateKey } from '@/lib/client-ip'
 import { readJsonObject } from '@/lib/read-json'
 
 export const runtime = 'nodejs'
@@ -21,7 +21,7 @@ const CONSENT_VERSION = 'monitor-2026-12'
  * e-mail novo, já inscrito ou no limite, para não revelar quem assina.
  */
 export async function POST(req: NextRequest) {
-  if (!rateLimiter.check(`subscribe:${getClientIp(req)}`).allowed) {
+  if (!rateLimiter.check(`subscribe:${rateKey(getClientIp(req))}`).allowed) {
     return NextResponse.json({ error: 'Muitos envios. Tente novamente em instantes.' }, { status: 429 })
   }
 

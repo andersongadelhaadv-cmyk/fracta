@@ -9,3 +9,8 @@
 targets:
   fracta-self:
     repoPath: "."
+    config:
+      suppressions:
+        # CORS '*' de apps/web/src/lib/api-v1.ts: a API v1 é pública, sem cookie nem credencial.
+        # Só este achado; qualquer outro CORS aberto continua reprovando a CI.
+        - "38c09075ac35c3d7"
