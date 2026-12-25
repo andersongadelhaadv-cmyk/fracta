@@ -1,6 +1,6 @@
 import { lookup as dnsLookup } from 'node:dns'
-import { Agent, buildConnector } from 'undici'
-import { FractaHttpClient, type HttpResponse, type RequestOptions } from '@fracta/core'
+import { Agent, buildConnector, fetch as undiciFetch } from 'undici'
+import { FractaHttpClient, type HttpClientOptions, type HttpResponse, type RequestOptions } from '@fracta/core'
 import { isBlockedIp, isBlockedPort } from './ssrf-guard.js'
 
 type LookupCb = (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void
@@ -63,13 +63,18 @@ export function createSafeDispatcher(allowPrivate = false): Agent {
  */
 export const MAX_BODY_BYTES = 2 * 1024 * 1024
 
+/** O `fetch` do mesmo undici do Agent: o global é de outra versão e o Node 26 recusa a mistura. */
+const safeOptions = (dispatcher: Agent): HttpClientOptions => ({
+  dispatcher, fetch: undiciFetch as unknown as typeof fetch, redirect: 'follow', maxBodyBytes: MAX_BODY_BYTES,
+})
+
 /**
  * Fábrica de clientes HTTP endurecidos: todo fetch passa pelo dispatcher
  * validador. `allowPrivate` só deve ser true em teste (fixtures em 127.0.0.1).
  */
 export function createSafeClient(allowPrivate = false): (url: string) => FractaHttpClient {
   const dispatcher = createSafeDispatcher(allowPrivate)
-  return (url: string) => new FractaHttpClient(url, {}, { dispatcher, redirect: 'follow', maxBodyBytes: MAX_BODY_BYTES })
+  return (url: string) => new FractaHttpClient(url, {}, safeOptions(dispatcher))
 }
 
 /**
@@ -79,7 +84,7 @@ export function createSafeClient(allowPrivate = false): (url: string) => FractaH
  */
 export class PageClient extends FractaHttpClient {
   constructor(private readonly page: URL, private readonly deadline: number, dispatcher: Agent) {
-    super(page.origin, {}, { dispatcher, redirect: 'follow', maxBodyBytes: MAX_BODY_BYTES })
+    super(page.origin, {}, safeOptions(dispatcher))
   }
 
   override async request(path: string, options: RequestOptions = {}): Promise<HttpResponse> {

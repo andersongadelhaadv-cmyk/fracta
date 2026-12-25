@@ -39,8 +39,8 @@ export const RESPONSE = `{
   "url": "https://example.com/",
   "finalUrl": null,
   "verdict": "ok",
-  "grade": "C",
-  "score": 67,
+  "grade": "E",
+  "score": 38,
   "checks": [{ "name": "security-headers", "status": "ok" }],
   "findings": [
     {

@@ -72,11 +72,11 @@ async function main(): Promise<void> {
     process.exit(0)
   }
 
-  console.log(BANNER)
-
   const command = positionals[0] ?? 'scan'
+  // `url --json` vai para um pipe: nada além do JSON na saída.
+  if (command !== 'url' || values.help) console.log(BANNER)
 
-  const VALID_COMMANDS = ['scan', 'docs', 'verify', 'verify-csp', 'init', 'help'] as const
+  const VALID_COMMANDS = ['url', 'scan', 'docs', 'verify', 'verify-csp', 'init', 'help'] as const
   type ValidCommand = typeof VALID_COMMANDS[number]
 
   if (!VALID_COMMANDS.includes(command as ValidCommand)) {
@@ -91,6 +91,8 @@ async function main(): Promise<void> {
 Usage: fracta <command> [options]
 
 Commands:
+  url <url>     Análise passiva de um site público, sem configuração: nota A–F e correções.
+                Só alcança endereço público; para localhost ou staging interno, use scan.
   scan          Run full security scan (default)
   docs          Run documentation audit only
   verify <url>      Verificação em runtime (browser) de consentimento/trackers.
@@ -111,6 +113,7 @@ Options:
   --no-llm          (redundante; LLM já é off por padrão) força o LLM desligado
   --fail-on         Severities that cause exit(1) (default: critical,high).
                     Nome desconhecido é erro. Veredito inconclusivo também sai 1.
+  --json            (url) imprime só o JSON do resultado
   --docs-path       Repo path for the dedicated 'docs' command (default: ./).
                     In 'scan', DOCS uses the target's repoPath and skips if absent.
   --force           (init) sobrescreve um targets.yaml existente
@@ -133,6 +136,31 @@ Options:
     )
     console.log(result.message)
     process.exit(result.ok ? 0 : 1)
+  }
+
+  if (command === 'url') {
+    const targetUrl = positionals[1]
+    if (!targetUrl) {
+      console.error('[Fracta] Uso: fractascan url <url> [--json] [--fail-on critical,high]')
+      process.exit(2)
+    }
+    const failOn = parseFailOn(values['fail-on'] as string)
+    const { PassiveScanner, SsrfError } = await import('@fracta/web-scan')
+    const { formatUrlCli, urlExitCode, urlJson } = await import('./url-cli-format.js')
+    try {
+      const result = await new PassiveScanner().scan(targetUrl)
+      const color = !!process.stdout.isTTY && !process.env.NO_COLOR
+      const out = values.json ? urlJson(result) : formatUrlCli(result, { color })
+      // exitCode em vez de exit(): num pipe, exit() corta a saída que ainda não foi escrita.
+      process.exitCode = urlExitCode(result, failOn)
+      process.stdout.write(`${out}\n`)
+    } catch (e) {
+      const err = e as Error
+      console.error(err instanceof SsrfError ? `[Fracta] Recusado: ${err.message}.` : `[Fracta] Falha na análise: ${err.message}`)
+      if (/interno/.test(err.message)) console.error('         `url` só analisa endereço público. Para localhost ou staging interno, use `fracta scan` com targets.yaml.')
+      process.exitCode = 1
+    }
+    return
   }
 
   if (command === 'verify') {

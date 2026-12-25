@@ -3,7 +3,9 @@ import { SkippedCheck } from './types.js'
 
 /**
  * Opções de transporte do cliente. `dispatcher` é um undici Dispatcher/Agent
- * opcional (tipado como unknown para o core não depender de undici): o
+ * opcional (tipado como unknown para o core não depender de undici). Só funciona com o
+ * `fetch` da MESMA versão do undici: passe os dois juntos, porque o `fetch` global usa a
+ * versão embutida no Node (o Node 26 recusa um Agent do undici 6). O
  * `@fracta/web-scan` injeta um agent com `connect.lookup` validador de IP para
  * fechar SSRF por redirect/DNS-rebinding em TODO hop de conexão. `redirect`
  * permite forçar 'manual' onde seguir redirect for perigoso.
@@ -12,6 +14,7 @@ import { SkippedCheck } from './types.js'
  */
 export interface HttpClientOptions {
   dispatcher?: unknown
+  fetch?: typeof fetch
   redirect?: 'follow' | 'manual' | 'error'
   maxBodyBytes?: number
 }
@@ -77,7 +80,7 @@ export class FractaHttpClient {
       const eff = redirect ?? this.clientOptions.redirect
       if (eff) init.redirect = eff
       if (this.clientOptions.dispatcher) init.dispatcher = this.clientOptions.dispatcher
-      const res = await fetch(`${this.baseUrl}${normalizedPath}`, init as RequestInit)
+      const res = await (this.clientOptions.fetch ?? fetch)(`${this.baseUrl}${normalizedPath}`, init as RequestInit)
 
       const { raw, truncated } = await readBody(res, this.clientOptions.maxBodyBytes)
       let parsed: unknown = raw
