@@ -2,6 +2,10 @@ import type { PassiveScanResult, RateLimitResult } from '@fracta/web-scan'
 import { sortBySeverity } from './grade-ui'
 import { RATE_LIMIT, SITE_URL } from './config'
 
+// Qualquer origem lê: a API é pública e não usa cookie. Nunca somar Allow-Credentials.
+// Exceção registrada em configs/self.yaml pelo id do achado, que muda se esta linha mudar de lugar.
+export const PUBLIC_CORS = { 'Access-Control-Allow-Origin': '*' }
+
 /** Contrato público da API v1. Campo novo pode entrar; remover ou renomear exige v2. */
 export interface ApiReport {
   id: string | null
@@ -51,11 +55,10 @@ export function toApiReport(result: PassiveScanResult, shareId: string | null): 
   }
 }
 
-/** Qualquer origem lê: a API é pública e não usa cookie, então `*` sem credenciais basta. */
 export const API_HEADERS = {
   // CDN não pode guardar relatório além do prazo prometido na política.
   'Cache-Control': 'no-store',
-  'Access-Control-Allow-Origin': '*',
+  ...PUBLIC_CORS,
   'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After',
 }
 
