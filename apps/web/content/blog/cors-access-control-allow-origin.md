@@ -1,17 +1,17 @@
 ---
-title: "CORS mal configurado: o perigo do Access-Control-Allow-Origin: * (e como acertar)"
-description: "CORS mal configurado expõe dados autenticados. Entenda Access-Control-Allow-Origin: *, o eco de Origin e a combinação proibida com credenciais — e como acertar."
+title: "CORS com credenciais: por que o * falha e o que usar no lugar"
+description: "Access-Control-Allow-Origin: * não funciona com cookies, e o conserto errado vaza dados. Entenda o que o navegador bloqueia e como usar uma allowlist."
 slug: "cors-access-control-allow-origin"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2026-12-25"
 author: "Anderson Gadelha"
 tags: ["cors", "api", "security headers"]
 keyword: "cors access-control-allow-origin"
 ---
 
-Quase todo dev já bateu de frente com um erro de CORS no console e resolveu da forma mais rápida que o Stack Overflow ofereceu: jogou um `Access-Control-Allow-Origin: *` na API e seguiu a vida. O erro sumiu. O problema é que, dependendo do que essa API serve, você acabou de autorizar qualquer site do mundo a ler as respostas dela em nome dos seus usuários logados.
+Quase todo dev já bateu de frente com um erro de CORS no console e resolveu da forma mais rápida que o Stack Overflow ofereceu: jogou um `Access-Control-Allow-Origin: *` na API e seguiu a vida. O erro sumiu. Aí a API passou a usar cookie de sessão, o erro voltou, e o segundo "conserto" — devolver qualquer `Origin` que chegar, com credenciais liberadas — autorizou qualquer site do mundo a ler as respostas em nome dos seus usuários logados. É nesse segundo passo que mora o vazamento.
 
-CORS é uma das configurações de segurança mais incompreendidas justamente porque ela aparece como um obstáculo no desenvolvimento — algo que "atrapalha" e que você quer calar. Mas o CORS não é o inimigo: ele é o mecanismo que decide **quem pode ler as respostas da sua API a partir do navegador de outra pessoa**. Configurá-lo no modo "libera geral" numa API com sessão é abrir a porta que a same-origin policy existia para fechar.
+CORS é uma das configurações de segurança mais incompreendidas justamente porque ela aparece como um obstáculo no desenvolvimento — algo que "atrapalha" e que você quer calar. Mas o CORS não é o inimigo: ele é o mecanismo que decide **quem pode ler as respostas da sua API a partir do navegador de outra pessoa**. Configurá-lo para aceitar qualquer origem com credenciais é abrir a porta que a same-origin policy existia para fechar.
 
 ## O que CORS é — e o que não é
 
@@ -27,19 +27,23 @@ Para requisições "não simples" (com `Authorization`, `Content-Type: applicati
 
 A peça crítica de segurança aparece quando entram **credenciais** (cookies, ou `fetch` com `credentials: 'include'`). É aí que a configuração errada vira vazamento.
 
-## O perigo nº 1: `Access-Control-Allow-Origin: *` com dados autenticados
+## O que o `*` libera — e o que ele não libera
 
-`Access-Control-Allow-Origin: *` significa "qualquer origem pode ler minhas respostas". Para uma API **pública e sem credenciais** — um endpoint de cotação, um catálogo aberto — isso é aceitável. O problema é usar `*` numa API que devolve dados do usuário logado com base em **cookie de sessão**.
+`Access-Control-Allow-Origin: *` significa "qualquer origem pode ler minhas respostas, **desde que a requisição vá sem credenciais**". A segunda metade costuma ser esquecida, e muito texto por aí erra nela.
 
-Cenário concreto: sua API em `api.seusaas.com` responde `GET /me` com os dados do usuário autenticado por cookie, e você setou `Access-Control-Allow-Origin: *`. Um site malicioso que a vítima visita logada faz `fetch('https://api.seusaas.com/me')` — o navegador anexa o cookie, a API responde, e o `*` autoriza o script do site malicioso a **ler** a resposta. Dados pessoais vazados via navegador da própria vítima.
+Cenário concreto: `GET /me` devolve os dados do usuário autenticado por cookie, e a resposta traz `Access-Control-Allow-Origin: *`. Um site malicioso tem duas opções, e nenhuma lê os dados da vítima:
 
-A spec do CORS tenta te proteger desse caso específico com uma regra dura:
+- **`fetch(url)`**, o padrão: entre origens diferentes, o navegador não anexa cookies. A API responde como se ninguém estivesse logado.
+- **`fetch(url, { credentials: 'include' })`**: o navegador pode até enviar o cookie, mas, ao ver o `*`, **não entrega a resposta ao script**. A [especificação do Fetch](https://fetch.spec.whatwg.org/#cors-protocol-and-credentials) proíbe o curinga quando há credenciais, mesmo que o servidor também mande `Access-Control-Allow-Credentials: true`.
 
-## A combinação proibida: `*` + credenciais
+Então o `*` é inofensivo? Não em todo lugar. Ele expõe o que a API entrega **sem cookie**:
 
-A especificação **proíbe** combinar `Access-Control-Allow-Origin: *` com `Access-Control-Allow-Credentials: true`. Se você tentar, o navegador rejeita a requisição com credenciais. Foi uma decisão de design para evitar exatamente o vazamento acima.
+- **Dados que não deveriam ser públicos, mas não pedem login.** O `*` não cria essa falha, só a deixa mais fácil de explorar a partir do navegador.
+- **APIs protegidas só pela rede.** Um serviço interno, liberado por IP ou VPN, com `*` pode ser lido por um site externo aberto no computador de quem está dentro da rede. Navegadores vêm restringindo esse acesso, mas não conte com isso.
 
-O perigo é a "solução" que os devs inventam para contornar essa proibição:
+E bloquear a *leitura* não é bloquear o *envio*: requisições simples chegam ao servidor de qualquer forma. Contra ações disparadas por outro site, a defesa é [cookie com SameSite](/blog/cookies-secure-httponly-samesite) e token anti-CSRF, não CORS.
+
+O perigo de verdade é a "solução" que os devs inventam para contornar a proibição do curinga:
 
 ## O anti-padrão real: refletir o Origin sem validar
 
@@ -114,7 +118,7 @@ Simule uma origem qualquer e veja como o servidor responde:
 curl -sI https://api.seusaas.com/me -H 'Origin: https://malicioso.com' | grep -i access-control
 ```
 
-Se a resposta refletir `Access-Control-Allow-Origin: https://malicioso.com` (ou trouxer `*` junto de `Allow-Credentials: true`), você tem um CORS perigoso. O ideal é não ver nenhum `Allow-Origin` para uma origem que não está na sua lista.
+Se a resposta refletir `Access-Control-Allow-Origin: https://malicioso.com` junto de `Access-Control-Allow-Credentials: true`, você tem um CORS perigoso. Se vier `*` junto de `Allow-Credentials: true`, o navegador recusa a leitura com credenciais: não vaza, mas é sinal de configuração feita no escuro. O ideal é não ver nenhum `Allow-Origin` para uma origem que não está na sua lista.
 
 Para um diagnóstico rápido e sem cadastro da configuração de CORS e dos demais security headers do seu site, rode o **[Fracta](https://fracta.pro)** — scanner web passivo grátis. Ele examina os headers que o seu domínio entrega, sinaliza CORS permissivo e o que mais estiver fraco, e devolve uma nota A–F na hora, com detecção determinística (regra, não palpite de IA).
 

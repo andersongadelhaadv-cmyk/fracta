@@ -90,6 +90,8 @@ Sem esse log, o "aceitar" do usuário é uma afirmação sem lastro. Com ele, vo
 
 O banner é a porta de entrada, não o documento. Ele precisa apontar para uma **Política de Cookies** (ou seção dedicada na Política de Privacidade) que liste, em linguagem acessível, cada cookie/rastreador, sua finalidade, o terceiro envolvido e o prazo de retenção. O "Informado" do Art. 8º se completa aí: o banner resume e dá a escolha; a política detalha. Um sem o outro não fecha o requisito.
 
+O que cada documento precisa dizer: [política de privacidade para SaaS](/blog/politica-de-privacidade-saas).
+
 ## Checklist: banner que cumpre vs. banner decorativo
 
 | Critério | Banner que cumpre a LGPD | Banner decorativo (não cumpre) |

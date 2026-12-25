@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Header } from '@/components/Header'
 import { ScanForm } from '@/components/ScanForm'
 import { SampleReport } from '@/components/SampleReport'
@@ -7,6 +8,9 @@ import { ZapApiSupporter } from '@/components/ZapApiSupporter'
 import { Footer } from '@/components/Footer'
 import { CopyBlock } from '@/components/CopyBlock'
 import { MCP_INSTALL_CMD } from '@/lib/config'
+
+// `/?url=...` é a mesma página: o canonical evita duplicata no índice.
+export const metadata: Metadata = { alternates: { canonical: 'https://fracta.pro' } }
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ url?: string | string[] }> }) {
   const { url } = await searchParams

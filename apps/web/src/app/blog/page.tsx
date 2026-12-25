@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   title: 'Blog — segurança web e LGPD para SaaS',
   description:
     'Guias diretos de segurança web e LGPD para quem constrói SaaS no Brasil: security headers, cookies, HSTS, política de privacidade e o que a ANPD realmente cobra. Sem encheção, com como testar de graça.',
-  alternates: { canonical: `${SITE}/blog` },
+  alternates: { canonical: `${SITE}/blog`, types: { 'application/rss+xml': `${SITE}/rss.xml` } },
   openGraph: {
     type: 'website',
     url: `${SITE}/blog`,

@@ -3,7 +3,7 @@ title: "Security headers para SaaS: o guia prático (e como testar de graça)"
 description: "Guia prático de security headers para SaaS: HSTS, CSP, nosniff, frame-ancestors e mais — sintaxe real, erros comuns e como testar de graça."
 slug: "security-headers-saas"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2026-12-25"
 author: "Anderson Gadelha"
 tags: ["security headers", "owasp", "saas"]
 keyword: "security headers"
@@ -35,6 +35,8 @@ Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
 
 **Erro comum:** colocar `preload` ou `includeSubDomains` antes de ter certeza de que tudo serve HTTPS. Preload é difícil de reverter — a remoção da lista leva tempo e enquanto isso um subdomínio só-HTTP fica inacessível. Ligue HSTS sem preload primeiro, valide, depois evolua.
 
+Antes de ligar o `preload`, leia [o guia de HSTS e o erro que pode derrubar seus subdomínios](/blog/hsts-https-preload).
+
 ## Content-Security-Policy (CSP) — o mais poderoso e o mais trabalhoso
 
 **O que protege:** controla de quais origens o navegador pode carregar scripts, estilos, imagens, fontes, frames. É a defesa mais forte contra XSS: mesmo que um atacante injete `<script>`, o CSP pode impedir o navegador de executá-lo. Também é o mecanismo correto para controlar quem pode embutir sua página (via `frame-ancestors`).
@@ -55,6 +57,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none
 Antes de aplicar em modo bloqueio, rode em modo relatório com `Content-Security-Policy-Report-Only`. O navegador não bloqueia nada, só reporta o que **teria** bloqueado — assim você descobre o que sua policy quebra sem derrubar a aplicação.
 
 **Erro comum:** liberar `'unsafe-inline'` no `script-src` para "fazer funcionar". Isso esvazia quase toda a proteção contra XSS, que é justamente o motivo de existir o CSP. Se precisa de inline, use nonce ou hash.
+
+Usa Next.js? Veja [CSP com nonce no proxy.ts](/blog/csp-next-js), com código testado.
 
 ## X-Content-Type-Options: nosniff
 
@@ -122,9 +126,11 @@ CORS não é exatamente um header de segurança defensivo — é um mecanismo de
 Access-Control-Allow-Origin: *
 ```
 
-Esse `*` diz "qualquer site pode ler as respostas desta API pelo navegador". Numa API pública sem dados sensíveis, pode ser aceitável. Numa API autenticada, é um problema — especialmente combinado com `Access-Control-Allow-Credentials: true` (combinação que os navegadores aliás recusam, mas que sinaliza a intenção errada). O correto é refletir explicitamente apenas as origens que você confia.
+Esse `*` diz "qualquer site pode ler as respostas desta API pelo navegador". Numa API pública sem dados sensíveis, pode ser aceitável. Com cookies, ele nem funciona: o navegador recusa `*` em requisições com credenciais. O vazamento acontece no conserto apressado, quando o servidor devolve qualquer `Origin` recebido junto de `Access-Control-Allow-Credentials: true`. O correto é validar a origem contra uma lista fechada.
 
-**Erro comum:** copiar `Access-Control-Allow-Origin: *` de um tutorial para "resolver o erro de CORS" e deixar assim em produção numa API que serve dados de conta.
+**Erro comum:** copiar `Access-Control-Allow-Origin: *` de um tutorial para "resolver o erro de CORS" e depois, quando os cookies pararem de funcionar, trocar o `*` pelo eco do `Origin`.
+
+O caso com cookies tem armadilhas próprias: [por que o `*` falha com credenciais e o que usar no lugar](/blog/cors-access-control-allow-origin).
 
 ## Tabela resumo
 
