@@ -61,6 +61,8 @@ Set-Cookie: session=abc123; Secure; HttpOnly; SameSite=Lax
 
 `SameSite` reduz a superfície de CSRF, mas não substitui um token anti-CSRF para operações sensíveis. As duas defesas se somam.
 
+SameSite decide quando o cookie é **enviado**; quem decide quem pode **ler** a resposta é o [CORS com credenciais](/blog/cors-access-control-allow-origin).
+
 ## Por que tantos frameworks deixam o default fraco
 
 Porque o default seguro às vezes quebra o desenvolvimento local. `Secure` impede o cookie de funcionar em `http://localhost`. Frameworks priorizam a primeira execução sem atrito, então entregam cookies sem `Secure` e sem `HttpOnly`, contando que você endureça antes de subir para produção. Quase ninguém endurece. O resultado é cookie de sessão nu em produção — e ninguém percebe porque o app funciona perfeitamente assim.

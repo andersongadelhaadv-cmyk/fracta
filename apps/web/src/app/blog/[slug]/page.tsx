@@ -4,7 +4,8 @@ import { notFound } from 'next/navigation'
 import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { ScanForm } from '@/components/ScanForm'
-import { getAllSlugs, getPostBySlug } from '@/lib/blog'
+import { getAllPosts, getAllSlugs, getPostBySlug } from '@/lib/blog'
+import { lastChange, relatedPosts } from '@/lib/blog-feed'
 
 const SITE = 'https://fracta.pro'
 
@@ -21,14 +22,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     title: post.title,
     description: post.description,
     keywords: post.tags,
-    alternates: { canonical: url },
+    alternates: { canonical: url, types: { 'application/rss+xml': `${SITE}/rss.xml` } },
     openGraph: {
       type: 'article',
       url,
       title: post.title,
       description: post.description,
       publishedTime: post.date,
-      modifiedTime: post.updated ?? post.date,
+      modifiedTime: lastChange(post),
       authors: [post.author],
       images: [{ url: `${url}/opengraph-image`, width: 1200, height: 630, alt: post.title }],
     },
@@ -59,8 +60,9 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     '@type': 'Article',
     headline: post.title,
     description: post.description,
+    image: `${url}/opengraph-image`,
     datePublished: post.date,
-    dateModified: post.updated ?? post.date,
+    dateModified: lastChange(post),
     author: { '@type': 'Person', name: post.author },
     publisher: {
       '@type': 'Organization',
@@ -71,10 +73,20 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     keywords: post.tags.join(', '),
     inLanguage: 'pt-BR',
   }
+  const breadcrumb = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Fracta', item: SITE },
+      { '@type': 'ListItem', position: 2, name: 'Blog', item: `${SITE}/blog` },
+      { '@type': 'ListItem', position: 3, name: post.title, item: url },
+    ],
+  }
+  const related = relatedPosts(post, getAllPosts())
 
   return (
     <main className="relative min-h-screen">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([jsonLd, breadcrumb]) }} />
 
       <Header />
 
@@ -94,6 +106,14 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           <span>{post.author}</span>
           <span aria-hidden>·</span>
           <time dateTime={post.date}>{fmtDate(post.date)}</time>
+          {lastChange(post) !== post.date && (
+            <>
+              <span aria-hidden>·</span>
+              <span>
+                atualizado em <time dateTime={lastChange(post)}>{fmtDate(lastChange(post))}</time>
+              </span>
+            </>
+          )}
           <span aria-hidden>·</span>
           <span>{post.readingMinutes} min de leitura</span>
         </div>
@@ -113,6 +133,19 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <ScanForm />
           </div>
         </aside>
+
+        <nav aria-labelledby="leia-tambem" className="mt-14">
+          <h2 id="leia-tambem" className="font-mono text-xs uppercase tracking-wide text-accent">leia também</h2>
+          <ul className="mt-4 divide-y divide-border border-y border-border">
+            {related.map((p) => (
+              <li key={p.slug}>
+                <Link href={`/blog/${p.slug}`} className="block py-4 text-base text-text hover:text-accent">
+                  {p.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </article>
 
       <Footer />

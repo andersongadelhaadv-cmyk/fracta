@@ -1,9 +1,9 @@
 ---
 title: "Transferência internacional de dados na LGPD: o gap silencioso de quase todo SaaS"
-description: "Quase todo SaaS brasileiro faz transferência internacional de dados sem saber. Veja o que a LGPD exige (Art. 33) e como fechar esse gap."
+description: "Quase todo SaaS brasileiro faz transferência internacional de dados sem saber. Veja o que o Art. 33 exige, o que mudou para a União Europeia em 2026 e como fechar esse gap."
 slug: "transferencia-internacional-dados-lgpd"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2026-12-25"
 author: "Anderson Gadelha"
 tags: ["lgpd", "transferência internacional", "saas"]
 keyword: "transferência internacional de dados lgpd"
@@ -36,8 +36,8 @@ A transferência internacional não é proibida. Ela é **condicionada**. O arti
 
 E ele lista as hipóteses. As que importam para a vida real de um SaaS são:
 
-- **País ou organismo internacional com grau de proteção adequado** ao previsto na LGPD — o reconhecimento de que o destino oferece proteção equivalente.
-- **Cláusulas-padrão contratuais** — quando o controlador oferece e comprova garantias por meio de cláusulas contratuais específicas.
+- **País ou organismo internacional com grau de proteção adequado** ao previsto na LGPD — o reconhecimento de que o destino oferece proteção equivalente. Desde janeiro de 2026, a União Europeia tem esse reconhecimento.
+- **Cláusulas-padrão contratuais** — quando o contrato incorpora o texto aprovado pela ANPD, sem alteração.
 - **Cláusulas contratuais específicas**, **normas corporativas globais** ou **selos/certificados** regularmente emitidos.
 - **Consentimento específico e destacado** do titular para aquela transferência, com informação prévia sobre seu caráter internacional.
 - Hipóteses ligadas a **execução de contrato**, cooperação jurídica internacional, proteção da vida, política pública, entre outras situações pontuais.
@@ -50,13 +50,24 @@ O grau de proteção adequado e as garantias por cláusulas estão tratados nos 
 
 Ou seja: a própria LGPD já previa, desde o texto original, que a ANPD definiria o conteúdo das **cláusulas-padrão contratuais**. E foi exatamente isso que aconteceu.
 
-### O regime de cláusulas-padrão da ANPD amadureceu
+### Cláusulas-padrão: o prazo já passou
 
-Esse é o ponto mais atual e mais importante. Por anos, a hipótese de "cláusulas-padrão contratuais" existia no papel mas era difícil de operacionalizar, porque faltava o modelo oficial. A ANPD avançou nesse tema com o **Regulamento de Transferência Internacional de Dados** e a publicação de um **modelo de Cláusulas-Padrão Contratuais** (as chamadas Standard Contractual Clauses, em paralelo conceitual ao que a União Europeia já fazia).
+A [Resolução CD/ANPD nº 19/2024](https://www.gov.br/anpd/pt-br/assuntos/assuntos-internacionais/transferencia-internacional-de-dados/international-affairs) aprovou o Regulamento de Transferência Internacional de Dados e o modelo brasileiro de cláusulas-padrão contratuais. Dois pontos importam para quem tem SaaS:
 
-O que isso significa na prática: hoje existe um mecanismo concreto, padronizado e reconhecido para legalizar a transferência internacional na maioria dos cenários de SaaS. Você adota o conjunto de cláusulas no contrato com o fornecedor (ou se ancora nas garantias que o fornecedor já oferece) e tem uma base jurídica clara para o fluxo de dados ao exterior.
+- **O texto entra inteiro, sem alteração.** Você pode juntá-lo a um contrato maior, mas não reescrever as cláusulas.
+- **O prazo para incorporá-las terminou em [23 de agosto de 2025](https://www.mayerbrown.com/pt/insights/publications/2025/08/end-of-grace-period-implementation-of-brazils-standard-contractual-clauses-in-international-transfers-of-personal-data).** Se você se apoia nessa hipótese e ainda não atualizou os contratos, está atrasado.
 
-Vou ser honesto sobre a zona cinzenta: **não vou cravar aqui o número da resolução nem o artigo exato do regulamento de memória** — esse tipo de citação precisa ser conferida na fonte oficial da ANPD antes de ir para um documento formal seu. O que é seguro afirmar é o mecanismo: o regime de cláusulas-padrão saiu do limbo, tem modelo oficial, e é hoje a rota mais prática para a imensa maioria dos SaaS brasileiros que usam fornecedores globais. Trate isto como direção estratégica, e confirme a referência normativa exata no momento de redigir o contrato.
+### União Europeia: o que mudou em 2026
+
+A [Resolução CD/ANPD nº 32, de 26 de janeiro de 2026](https://www.gov.br/anpd/pt-br/centrais-de-conteudo/outros-documentos-e-publicacoes-institucionais/resolucao-no-32-decisao-de-adequacao-uniao-europeia-em-lingua-inglesa.pdf), reconheceu que a União Europeia oferece grau de proteção adequado. O reconhecimento alcança também Islândia, Liechtenstein e Noruega. No mesmo dia, a Comissão Europeia [reconheceu o Brasil](https://www.bakermckenzie.com/en/insight/publications/2026/01/brazil-and-european-union-mutual-data-protection-adequacy-decision).
+
+Na prática, enviar dados pessoais a um fornecedor nesses países pode se apoiar no Art. 33, I, sem cláusulas-padrão. Três cuidados:
+
+- **Vale para o destino, não para a marca.** Um fornecedor americano com data center em Frankfurt pode ter equipe e matriz com acesso a partir dos Estados Unidos. Avalie se esse acesso precisa de outra hipótese.
+- **Os Estados Unidos não estão nessa decisão.** E é lá que fica boa parte da stack de um SaaS.
+- **O resto da LGPD continua valendo:** base legal, transparência, contrato com o operador e segurança. Transferências só para segurança pública, defesa nacional, segurança do Estado ou investigação criminal [ficaram de fora](https://www.migalhas.com.br/depeso/449428/brasil-e-uniao-europeia-reconhecem-protecao-mutua-de-dados-pessoais).
+
+A decisão será reavaliada em até quatro anos. Este texto é informativo e não substitui a análise de um advogado sobre o seu caso.
 
 ## O erro clássico: negar que existe transferência
 
@@ -78,15 +89,17 @@ Liste todo serviço que toca dado pessoal — nuvem, e-mail, auth, pagamento, IA
 
 ### 2. Ancore cada transferência numa hipótese do Art. 33
 
-Para a maioria, a âncora será **cláusulas-padrão contratuais** (via o modelo da ANPD ou as garantias contratuais do fornecedor) ou **país com grau de proteção adequado**, quando aplicável. Para fluxos muito específicos, pode ser execução de contrato. Registre qual hipótese sustenta cada item do inventário.
+Separe por destino. Para a União Europeia, a âncora pode ser o **grau de proteção adequado** (Art. 33, I). Para os Estados Unidos e outros países sem esse reconhecimento, o caminho mais comum são as **cláusulas-padrão contratuais** da ANPD. Para fluxos muito específicos, pode ser execução de contrato. Registre qual hipótese sustenta cada item do inventário.
 
 ### 3. Garanta o DPA / as cláusulas com cada fornecedor
 
-Os grandes (AWS, Google, Microsoft, Stripe, OpenAI, Anthropic, Cloudflare) já oferecem Data Processing Addendum e mecanismos de transferência prontos. Você precisa **aceitar/assinar** e arquivar isso. Não basta ele oferecer; tem que estar firmado e guardado.
+Os grandes (AWS, Google, Microsoft, Stripe, OpenAI, Anthropic, Cloudflare) costumam oferecer Data Processing Addendum. Você precisa **aceitar/assinar** e arquivar. E confira se o documento traz as cláusulas **brasileiras**: as cláusulas-padrão europeias, sozinhas, não são as da ANPD.
 
 ### 4. Declare a transferência na política de privacidade
 
 Esse é o passo que quase ninguém dá. Sua política precisa dizer, de forma clara, que há transferência internacional, para quais categorias de fornecedores, com que finalidade e ancorada em qual hipótese legal. Transparência é o que transforma um fluxo "silencioso" num tratamento legítimo.
+
+Se você usa cláusulas-padrão, há mais uma obrigação: o regulamento da ANPD pede um [documento em linguagem simples sobre a transferência na página do controlador](https://painel-website.opiceblum.com.br/uploads/Opice_Blum_Resolucao_n_19_da_ANPD_Transferencia_Internacional_de_Dados_a874bedafe.pdf). Ele pode ser uma página própria ou parte da política. Confira no texto da Resolução nº 19/2024 os itens que precisam constar.
 
 ## Tabela: ferramentas comuns e por que caracterizam transferência
 
@@ -106,8 +119,8 @@ Se você usa três linhas dessa tabela — e quase todo mundo usa —, você faz
 
 O **Fracta** é um scanner web passivo, gratuito, sem cadastro, que dá uma nota de A a F na hora. Ele não substitui o trabalho de inventário acima, mas faz o **primeiro raio-x**: detecta passivamente os sinais que denunciam o problema — se há política de privacidade linkada e acessível, quais **rastreadores e scripts de terceiros** carregam na sua página (muitos deles estrangeiros), e outros indícios de tratamento que você talvez não tenha mapeado. É o jeito mais rápido de descobrir, em segundos, que aquele "nossos dados ficam no Brasil" não condiz com o que o navegador do seu usuário realmente carrega.
 
-E aqui vale uma nota de coerência: nós rodamos a **auditoria completa de LGPD do Fracta nele mesmo** — as 16 dimensões — e o resultado é 100% adequado, **inclusive no tratamento da transferência internacional, ancorado em cláusulas-padrão contratuais**. Não é teoria; é o que praticamos no próprio produto.
+O que ele **não** faz é dizer se você está em conformidade. Um scanner de fora não vê contratos, bases legais nem o que acontece no seu backend.
 
-A detecção passiva mostra os sinais. A adequação completa — o inventário fornecedor por fornecedor, a ancoragem no Art. 33, as cláusulas e a política — é o passo seguinte, e é exatamente onde a auditoria completa entra.
+A detecção passiva mostra os sinais. A adequação completa — o inventário fornecedor por fornecedor, a ancoragem no Art. 33, as cláusulas e a política — é o passo seguinte, e depende de gente, não de scanner.
 
 **Comece pelo raio-x gratuito agora em [fracta.pro](https://fracta.pro).** Rode o scanner no seu domínio, veja sua nota, e descubra se o gap silencioso da transferência internacional já está dando sinal na sua página — antes que alguém pergunte.

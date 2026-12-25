@@ -3,7 +3,7 @@ title: "LGPD para SaaS: o checklist mínimo que evita dor de cabeça com a ANPD"
 description: "Checklist prático de LGPD para SaaS: base legal, política, direitos do titular, DPO, contratos e cookies. O mínimo para reduzir risco com a ANPD."
 slug: "lgpd-saas-checklist"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2026-12-25"
 author: "Anderson Gadelha"
 tags: ["lgpd", "saas", "anpd"]
 keyword: "lgpd para saas"
@@ -103,9 +103,9 @@ O mínimo: garanta que cada fornecedor relevante tenha um DPA assinado (a maiori
 
 Aqui mora um gap silencioso de **quase todo SaaS brasileiro**: se você usa nuvem ou ferramentas hospedadas fora do Brasil (a maioria das grandes), você está fazendo **transferência internacional de dados** sob o Art. 33.
 
-> **Art. 33** A transferência internacional de dados pessoais somente é permitida nos seguintes casos: I - para países [...] que proporcionem grau de proteção adequado; [...] VIII - quando o titular tenha fornecido o seu consentimento específico [...] ou IX - quando necessário para a execução de contrato [...]
+> **Art. 33** A transferência internacional de dados pessoais somente é permitida nos seguintes casos: I - para países [...] que proporcionem grau de proteção adequado; [...] VIII - quando o titular tenha fornecido o seu consentimento específico [...] ou IX - quando necessário para atender as hipóteses previstas nos incisos II, V e VI do art. 7º desta Lei.
 
-O mínimo viável: **declare a transferência na política de privacidade** e ancore-a em uma hipótese do Art. 33 (execução de contrato e cláusulas contratuais são caminhos usuais). O regime de cláusulas-padrão da ANPD vem amadurecendo; mantenha-se atento, mas não use isso como desculpa para o silêncio. Omitir a transferência é o pior cenário.
+O mínimo viável: **declare a transferência na política de privacidade** e ancore-a em uma hipótese do Art. 33 (cláusulas-padrão da ANPD e, para a União Europeia, o grau de proteção adequado reconhecido em 2026 são caminhos usuais). O prazo para incorporar as cláusulas-padrão terminou em agosto de 2025; veja os detalhes em [transferência internacional de dados na LGPD](/blog/transferencia-internacional-dados-lgpd). Omitir a transferência é o pior cenário.
 
 ### 7. Consentimento e banner de cookies (Art. 7º, I e 8º) — Alto
 
@@ -116,6 +116,8 @@ Cookies e rastreadores **estritamente necessários** (sessão, segurança) não 
 O erro clássico: o banner aparece, mas os scripts de rastreamento **já carregaram antes de o usuário clicar**. Isso esvazia o consentimento. O mínimo é: rastreador não-essencial só dispara *depois* do "aceitar".
 
 Esse é outro sinal verificável de fora. O **[scanner do Fracta](https://fracta.pro)** lista os rastreadores de terceiros que o seu site carrega e ajuda a flagrar quando algo não-essencial sobe antes do consentimento — um sintoma comum de banner decorativo.
+
+Como corrigir na prática: [banner de cookies que cumpre a LGPD](/blog/banner-de-cookies-lgpd).
 
 ### 8. Resposta a incidentes e notificação à ANPD (Art. 48) — Alto
 
@@ -153,7 +155,7 @@ Para a maioria dos SaaS em estágio inicial, o risco mais provável não é a mu
 
 Se você só puder fazer três coisas esta semana: **mapeie suas bases legais (item 1)**, **publique uma política de privacidade honesta (item 2)** e **divulgue o contato do encarregado (item 4)**. São os gaps mais visíveis e os mais baratos de fechar.
 
-Para checar o que está exposto agora, o **[Fracta](https://fracta.pro)** roda um scan passivo e te dá uma nota A–F na hora, sem cadastro: ele avalia sinais de segurança e **sinais passivos de LGPD** — existência de política acessível, rastreadores de terceiros e cookies não-essenciais. Praticamos o que pregamos: o próprio Fracta passa pela auditoria completa de LGPD (16 dimensões) e é 100% adequado.
+Para checar o que está exposto agora, o **[Fracta](https://fracta.pro)** roda um scan passivo e te dá uma nota A–F na hora, sem cadastro: ele avalia sinais de segurança e **sinais passivos de LGPD** — existência de política acessível, rastreadores de terceiros e cookies não-essenciais. Uma nota boa não significa que você está adequado à LGPD: contratos, bases legais e processos internos não aparecem de fora.
 
 Seja claro consigo mesmo sobre o limite: **o Fracta mede sinais, não substitui adequação jurídica completa**. Um "A" no scanner não é um certificado de conformidade — é a evidência de que a superfície está limpa. O trabalho de base legal, contratos e processos (os itens 1, 5, 8 e 9) vive abaixo do que qualquer scanner vê.
 

@@ -42,7 +42,8 @@ export const metadata: Metadata = {
     description: 'Grátis, sem cadastro. Nota A–F na hora. Detecção determinística.',
     images: ['/brand/og.png'],
   },
-  robots: { index: true, follow: true },
+  // Prévia grande de imagem na busca; requisito para imagem grande no Google Discover.
+  robots: { index: true, follow: true, 'max-image-preview': 'large' },
 }
 
 export const viewport: Viewport = {

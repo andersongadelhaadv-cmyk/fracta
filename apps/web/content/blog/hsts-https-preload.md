@@ -91,6 +91,8 @@ Dois pontos não negociáveis na etapa 5:
 
 E a etapa que quase todo mundo pula: **redirecionar a raiz para HTTPS na porta 443 e servir o header lá.** O `hstspreload.org` exige que `http://seudominio` redirecione para `https://seudominio` (mesmo host, antes de qualquer redirect para `www`), e que o header de preload esteja presente nessa resposta HTTPS da raiz.
 
+HSTS é só um dos headers que importam. Os outros estão no [guia prático de security headers](/blog/security-headers-saas).
+
 ## Como verificar o HSTS do seu site
 
 Antes de qualquer coisa, olhe o que você já está servindo. Com `curl`:

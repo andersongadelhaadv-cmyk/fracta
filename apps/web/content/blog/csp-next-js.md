@@ -1,9 +1,9 @@
 ---
-title: "Como configurar Content-Security-Policy (CSP) no Next.js sem quebrar o app"
-description: "Guia prático de Content-Security-Policy no Next.js: nonce por request no middleware, Report-Only, strict-dynamic e as diretivas que importam — com código real."
+title: "CSP no Next.js: nonce com proxy.ts, sem quebrar o app"
+description: "Guia prático de Content-Security-Policy no Next.js: nonce por request no proxy.ts (antigo middleware), Report-Only, strict-dynamic e as diretivas que importam."
 slug: "csp-next-js"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2026-12-25"
 author: "Anderson Gadelha"
 tags: ["csp", "next.js", "security headers"]
 keyword: "content-security-policy next.js"
@@ -11,7 +11,7 @@ keyword: "content-security-policy next.js"
 
 A Content-Security-Policy é a header de segurança mais poderosa que você pode ligar — e a mais fácil de errar de um jeito que quebra o app em produção. Bem configurada, ela transforma um XSS de "o atacante executa qualquer script na sua página" em "o navegador recusa o script e nada acontece". Mal configurada, ela ou não protege nada (o caso do `unsafe-inline`) ou apaga metade da sua interface no primeiro deploy.
 
-No Next.js o desafio é específico: o framework injeta scripts inline para hidratação e usa estilos inline em vários pontos, então uma CSP estrita batendo de frente com isso costuma quebrar. A boa notícia é que existe um caminho oficial e robusto — **nonce por requisição via middleware** — e uma forma de implantar sem susto: o modo **Report-Only**. Este guia mostra os dois, com código real.
+No Next.js o desafio é específico: o framework injeta scripts inline para hidratação e usa estilos inline em vários pontos, então uma CSP estrita batendo de frente com isso costuma quebrar. A boa notícia é que existe um caminho oficial e robusto — **nonce por requisição via `proxy.ts`** (o antigo `middleware.ts`) — e uma forma de implantar sem susto: o modo **Report-Only**. Este guia mostra os dois. O código abaixo foi rodado em build de produção no Next.js 16.5.
 
 ## O que a CSP resolve (e o que a esvazia)
 
@@ -26,23 +26,27 @@ O objetivo, então, é uma CSP **sem `unsafe-inline` em scripts**. E é aí que 
 O Next.js precisa rodar scripts inline para a hidratação (o bootstrap do React no cliente). Se você proibir todo script inline, a página quebra. As duas saídas honestas são:
 
 - **Nonce por request:** o servidor gera um número aleatório único a cada requisição, marca os scripts confiáveis com ele e autoriza apenas scripts que carreguem esse nonce. O Next.js, a partir das versões recentes do App Router, propaga automaticamente o nonce do header para os seus próprios scripts.
-- **Hash:** você lista o hash SHA de cada script inline estático. Funciona para sites estáticos, mas é frágil com conteúdo dinâmico. Para a maioria dos apps Next, o nonce é o caminho.
+- **Hash:** você lista o hash SHA de cada script inline estático. É frágil no Next, porque os scripts inline mudam a cada página e a cada build. Para a maioria dos apps, o nonce é o caminho.
 
-## A solução robusta: nonce por request no middleware
+O nonce tem um preço: **a página precisa ser renderizada a cada requisição.** Página estática é gerada no build, quando ainda não existe requisição nem nonce, e os scripts dela serão bloqueados. Você perde cache de HTML na CDN, ISR e Partial Prerendering nessas rotas. O [guia oficial](https://nextjs.org/docs/app/guides/content-security-policy) é explícito sobre isso.
 
-O `middleware.ts` roda antes de cada requisição — é o lugar certo para gerar o nonce e montar a CSP. Exemplo completo:
+## A solução robusta: nonce por request no proxy.ts
+
+O `proxy.ts` roda antes de cada requisição, então é o lugar certo para gerar o nonce e montar a CSP. Até o Next.js 15 ele se chamava `middleware.ts`; o Next.js 16 [renomeou o arquivo e a função](https://nextjs.org/docs/app/api-reference/file-conventions/proxy), e o nome antigo está obsoleto. Se você ainda está no 15, o mesmo código funciona trocando os dois nomes. Exemplo completo:
 
 ```ts
-// middleware.ts
+// proxy.ts (Next.js 16+)
 import { NextRequest, NextResponse } from 'next/server'
 
-export function middleware(request: NextRequest) {
-  // nonce aleatório por request (base64 de 16 bytes)
+export function proxy(request: NextRequest) {
+  // nonce aleatório por request
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
+  // em desenvolvimento o React usa eval para depuração; em produção, não
+  const evalDev = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''
 
   const csp = [
     `default-src 'self'`,
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${evalDev}`,
     `style-src 'self' 'nonce-${nonce}'`,
     `img-src 'self' blob: data:`,
     `font-src 'self'`,
@@ -64,23 +68,29 @@ export function middleware(request: NextRequest) {
   return response
 }
 
-// roda em todas as rotas, menos assets estáticos e a API
+// roda em todas as rotas, menos API, assets estáticos e prefetch de links
 export const config = {
   matcher: [
-    { source: '/((?!api|_next/static|_next/image|favicon.ico).*)' },
+    {
+      source: '/((?!api|_next/static|_next/image|favicon.ico).*)',
+      missing: [
+        { type: 'header', key: 'next-router-prefetch' },
+        { type: 'header', key: 'purpose', value: 'prefetch' },
+      ],
+    },
   ],
 }
 ```
 
-Para aplicar o nonce a um script seu, leia-o do header no Server Component:
+Os scripts do próprio Next recebem o nonce sozinhos. Para aplicá-lo a um script seu, leia-o do header no Server Component. Desde o Next.js 15, `headers()` é assíncrono:
 
 ```tsx
 // app/layout.tsx (trecho)
 import { headers } from 'next/headers'
 import Script from 'next/script'
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const nonce = headers().get('x-nonce') ?? undefined
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
     <html lang="pt-BR">
       <body>
@@ -92,15 +102,28 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 }
 ```
 
+Ler `headers()` no layout raiz já torna as rotas dinâmicas. Se nenhum script seu precisa do nonce, force isso de outro jeito, com `await connection()` (de `next/server`) na página.
+
+Um detalhe que pega muita gente: o nonce libera tags `<style>`, mas **não** o atributo `style="..."` no HTML. Se um componente renderizar esse atributo no servidor, `style-src` com nonce vai bloqueá-lo. O Report-Only, logo abaixo, mostra se é o seu caso. Se for, o meio-termo comum é usar `'unsafe-inline'` **só em `style-src` e no lugar do nonce**, não junto dele: com nonce presente, o navegador ignora o `'unsafe-inline'`. É bem menos grave que em `script-src`, mas não é de graça.
+
 O `'strict-dynamic'` é o que faz o nonce escalar: ele diz que um script já confiado (porque carrega o nonce) pode carregar outros scripts, sem você ter que listar cada domínio em `script-src`. É a forma moderna recomendada — você confia na cadeia a partir do nonce, não numa allowlist de hosts que envelhece mal.
 
-## Alternativa simples: CSP estática no next.config
+## E a CSP estática no next.config?
 
-Se o seu app não tem scripts inline próprios e você não precisa de nonce, dá para declarar uma CSP estática direto no `next.config.js`:
+Dá para declarar a política em `next.config.js`, sem nonce, e muita gente faz assim:
 
 ```js
 // next.config.js
-const csp = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+const csp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'", // o Next precisa disso quando não há nonce
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' blob: data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ')
 
 module.exports = {
   async headers() {
@@ -112,7 +135,9 @@ module.exports = {
 }
 ```
 
-É mais simples, mas estático: vale para casos sem inline dinâmico. Na dúvida entre estática-com-`unsafe-inline` e nonce, escolha o nonce — a estática com `unsafe-inline` é justamente a que não protege.
+Repare no `'unsafe-inline'` em `script-src`. Sem nonce, tirá-lo **quebra a hidratação** do App Router, mesmo que você não tenha escrito nenhum script inline, porque quem os escreve é o próprio Next. Com ele, a página continua estática, mas a CSP quase não protege contra XSS. Ela ainda ajuda contra clickjacking, `<base>` injetada e plugins.
+
+Resumo honesto: se o app tem login ou dado sensível, use nonce. Se é uma página institucional estática, essa versão é melhor que nada, desde que você saiba o que ela não cobre. O Next também tem suporte **experimental** a hashes de integridade (SRI), que promete CSP estrita com página estática; trate como experimento.
 
 ## As diretivas que importam
 
@@ -144,7 +169,10 @@ Você roda assim por alguns dias, observa o que quebraria (um CDN de fonte esque
 - **`'unsafe-inline'` em `script-src`** — anula a proteção contra XSS. Se está aí, sua CSP é decorativa.
 - **Esquecer `connect-src`** — o app funciona, mas as chamadas de API/telemetria falham silenciosamente. Liste seus endpoints.
 - **`base-uri` ausente** — permite que um atacante sequestre URLs relativas via tag `<base>` injetada. Sempre `base-uri 'self'`.
-- **Nonce reutilizado** — o nonce precisa ser único **por request**. Gerar uma vez e cachear o destrói. Por isso ele nasce no middleware, não numa constante.
+- **Página estática com nonce** — o build passa, mas a página abre sem JavaScript. Confira na saída do `next build` se a rota aparece como dinâmica (`ƒ`).
+- **Nonce reutilizado** — o nonce precisa ser único **por request**. Gerar uma vez e cachear o destrói. Por isso ele nasce no `proxy.ts`, não numa constante.
+
+A CSP trabalha junto com outros headers: veja o [guia prático de security headers](/blog/security-headers-saas).
 
 ## Confira o seu CSP no ar
 

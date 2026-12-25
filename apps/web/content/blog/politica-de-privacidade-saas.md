@@ -73,6 +73,8 @@ E quando esses fornecedores estão fora do Brasil — o que é a regra para nuve
 
 Se o seu banco de dados está em um data center nos EUA ou na Europa, ou se você usa um provedor estrangeiro, há transferência internacional acontecendo. Sua política deve **informar isso ao titular** e indicar em qual hipótese do Art. 33 você se apoia. Omitir é esconder um fato relevante sobre o tratamento.
 
+O que mudou para a União Europeia em 2026 e o prazo das cláusulas-padrão: [transferência internacional de dados na LGPD](/blog/transferencia-internacional-dados-lgpd).
+
 ## Retenção: até quando você guarda
 
 A LGPD não permite guardar dados para sempre "por via das dúvidas". O tratamento deve terminar quando a finalidade se esgota, e os dados devem ser eliminados:

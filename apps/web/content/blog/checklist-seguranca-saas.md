@@ -3,7 +3,7 @@ title: "Checklist de segurança antes de lançar seu SaaS"
 description: "Checklist de segurança para SaaS: transporte, headers, cookies, auth, segredos, LGPD e operação. O que é bloqueante, o que dá pra verificar de fora."
 slug: "checklist-seguranca-saas"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2026-12-25"
 author: "Anderson Gadelha"
 tags: ["segurança", "saas", "checklist"]
 keyword: "checklist de segurança saas"
@@ -41,6 +41,8 @@ Headers HTTP de segurança custam minutos pra configurar e resolvem classes inte
 
 CSP é a mais trabalhosa porque pode quebrar scripts legítimos se feita no susto. Comece em modo `Report-Only`, observe os relatórios e só então aplique. Mas comece — uma CSP imperfeita protege mais que nenhuma. **Todos esses headers são observáveis de fora**, então um scanner aponta os ausentes na hora.
 
+Sintaxe e erros comuns de cada um: [guia prático de security headers](/blog/security-headers-saas).
+
 ## Cookies e sessão: três flags que mudam tudo
 
 Cookie de sessão é a chave da casa do usuário. As flags certas evitam que essa chave vaze ou seja roubada por scripts de terceiros.
@@ -54,6 +56,8 @@ Cookie de sessão é a chave da casa do usuário. As flags certas evitam que ess
 | Invalidação no logout | Logout que não mata a sessão no servidor não é logout | Sim |
 
 As três flags (`Secure`, `HttpOnly`, `SameSite`) são **verificáveis de fora** — aparecem no header `Set-Cookie`. Já a expiração real e a invalidação no servidor exigem testar o fluxo com acesso.
+
+Cada flag explicada: [Secure, HttpOnly e SameSite](/blog/cookies-secure-httponly-samesite).
 
 ## Autenticação: onde mais gente erra
 
@@ -116,7 +120,7 @@ Configuração de produção que ficou em modo desenvolvimento é convite aberto
 
 | Item | Por quê | Bloqueante? |
 |------|---------|-------------|
-| CORS não-permissivo (sem `*` com credenciais) | CORS frouxo deixa qualquer site chamar sua API autenticada | **Sim** |
+| CORS com allowlist (nunca devolver qualquer `Origin` com credenciais) | Refletir a origem deixa qualquer site ler as respostas da sua API autenticada | **Sim** |
 | Sem stack-trace/debug em produção | Erro detalhado entrega caminhos, libs e versões ao atacante | **Sim** |
 | Painéis admin protegidos (auth + IP/rota não óbvia) | Admin exposto é o alvo número um dos bots | **Sim** |
 | Sem diretórios/arquivos sensíveis servidos (`.git`, `.env`, backups) | Listagem aberta vaza tudo de bandeja | **Sim** |
@@ -136,6 +140,8 @@ No Brasil, tratar dado pessoal sem base legal e sem transparência é risco jur�
 | Consentimento de cookies quando aplicável | Cookies não essenciais exigem base e aviso | Desejável |
 
 A existência da política e do link é **verificável de fora** (uma checagem LGPD-lite). Base legal, retenção e os fluxos de direito do titular são **internos** — dependem de como você de fato trata os dados. Sou advogado, construo legaltechs, e repito: a página bonita não substitui a base legal por trás.
+
+A lista completa, com os artigos da lei: [checklist de LGPD para SaaS](/blog/lgpd-saas-checklist).
 
 ## Operação: o que te salva quando algo dá errado
 
