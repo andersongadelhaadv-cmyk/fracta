@@ -45,11 +45,19 @@ describe('POST /api/subscribe', () => {
     expect(sendEmail).not.toHaveBeenCalled()
   })
 
+  it('um IP repetindo pedidos para no limite dele e não fecha o cadastro dos outros', async () => {
+    const mine: number[] = []
+    for (let i = 0; i < 7; i++) mine.push((await ask('repetido@exemplo.com', '198.51.100.50')).status)
+    expect(mine).toEqual([200, 200, 200, 200, 200, 429, 429])
+    expect(sendEmail).toHaveBeenCalledTimes(3) // limite por destinatário; os outros não gastam o teto global
+    expect((await ask('outra@exemplo.com', '198.51.100.51')).status).toBe(200)
+  })
+
   it('aceita endereços comuns e para no teto global de envios', async () => {
     const status: number[] = []
-    for (let i = 0; i < 61; i++) status.push((await ask(`p.${i}+x_y-z@sub.exemplo.com.br`, `203.0.113.${i}`)).status)
-    expect(status.slice(0, 60).every((s) => s === 200)).toBe(true)
-    expect(status[60]).toBe(503)
-    expect(sendEmail).toHaveBeenCalledTimes(60)
+    for (let i = 0; i < 57; i++) status.push((await ask(`p.${i}+x_y-z@sub.exemplo.com.br`, `203.0.113.${i}`)).status)
+    expect(status.slice(0, 56).every((s) => s === 200)).toBe(true)
+    expect(status[56]).toBe(503)
+    expect(sendEmail).toHaveBeenCalledTimes(56) // 60 com os 4 do teste anterior
   })
 })

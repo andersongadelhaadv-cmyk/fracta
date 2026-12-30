@@ -201,7 +201,7 @@ so a partial scan never creates false regressions.
 | `@fracta/agent-tenant`      | Multi-tenancy isolation, admin route exposure, header injection |
 | `@fracta/agent-race`        | Race-condition abuse, login timing attacks      |
 | `@fracta/agent-stripe`      | Stripe webhook: signature, replay window, unsigned POST acceptance |
-| `@fracta/agent-dependencies`| `npm audit` wrapper (deterministic, read-only)  |
+| `@fracta/agent-dependencies`| `npm audit` wrapper (deterministic, read-only; ignores the repository `.npmrc`, so package names go to your default registry) |
 | `@fracta/agent-secrets`     | `gitleaks` history scan — sanitized (type + location, never the value) |
 | `@fracta/agent-stack`       | Deterministic SAST for NestJS/Next/Prisma + frontend checks |
 | `@fracta/agent-infra`       | Read-only VPS/Docker/SSH posture (never executes anything) |

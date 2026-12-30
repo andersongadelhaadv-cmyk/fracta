@@ -1,5 +1,6 @@
 import type { Finding } from '@fracta/core'
 import type { PassiveScanResult, ScanGrade } from './types.js'
+import { truncatedCookieTotal } from './cookie-check.js'
 
 /**
  * Diff entre dois scans do MESMO alvo — a base do resumo semanal por e-mail (#4).
@@ -28,6 +29,8 @@ function findingKey(f: Finding): string {
   return f.id && f.id.length > 0 ? f.id : `${f.severity}::${f.title}`
 }
 
+const isCookie = (f: Finding) => f.agent === 'COOKIE Check'
+
 /** Todo check que rodou em `current` também rodou em `reference`? Senão, o que ele acha parece novo sem ser. */
 export function coversChecks(reference: PassiveScanResult, current: PassiveScanResult): boolean {
   const ran = new Set(reference.checks.filter((c) => c.status === 'ok').map((c) => c.name))
@@ -38,7 +41,12 @@ export function diffScans(previous: PassiveScanResult, current: PassiveScanResul
   const prevKeys = new Set(previous.findings.map(findingKey))
   const currKeys = new Set(current.findings.map(findingKey))
 
-  const newFindings = current.findings.filter(f => !prevKeys.has(findingKey(f)))
+  // Lista de cookies cortada no scan anterior: corrigir um faz outro, antigo, entrar no lugar
+  // dele. Só é novidade se o total subiu.
+  const cookiesBefore = truncatedCookieTotal(previous.findings)
+  const cookiesNow = truncatedCookieTotal(current.findings) ?? current.findings.filter(isCookie).length
+  const oldCookies = cookiesBefore !== null && cookiesNow <= cookiesBefore
+  const newFindings = current.findings.filter(f => !prevKeys.has(findingKey(f)) && !(oldCookies && isCookie(f)))
   const resolvedFindings = previous.findings.filter(f => !currKeys.has(findingKey(f)))
 
   let gradeDelta: ScanDiff['gradeDelta']

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { lookup } from 'node:dns/promises'
 import { createNetworkResolver } from '../network-resolver.js'
 import { makeValidatingLookup } from '../safe-fetch.js'
+import { PassiveScanner } from '../passive-scanner.js'
 
 const sockets: Socket[] = []
 afterEach(() => { for (const s of sockets.splice(0)) s.close() })
@@ -68,3 +69,11 @@ describe('makeValidatingLookup com resolvedor próprio', () => {
     expect(((await call(['8.8.8.8'], { family: 6 }))[0] as NodeJS.ErrnoException).code).toBe('ENOTFOUND')
   })
 })
+
+it('PassiveScanner usa o resolvedor recebido, na validação e na conexão', async () => {
+  const asked: string[] = []
+  const scanner = new PassiveScanner({ resolve: async (h) => { asked.push(h); return asked.length === 1 ? ['93.184.216.34'] : ['10.0.0.5'] } })
+  const r = await scanner.scan('https://troca.test') // público na checagem, interno ao conectar
+  expect(r.verdict).toBe('inconclusive')
+  expect(asked.length).toBeGreaterThan(1)
+}, 20_000)

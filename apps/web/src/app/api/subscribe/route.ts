@@ -3,7 +3,7 @@ import { validateScanUrl, withoutSecrets, SsrfError, formatConfirmEmail } from '
 import { getStore } from '@/lib/scan-store'
 import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
-import { confirmLimiter, rateLimiter } from '@/lib/rate-limit'
+import { confirmLimiter, rateLimiter, subscribeLimiter } from '@/lib/rate-limit'
 import { resolveHost } from '@/lib/resolver'
 import { getClientIp, rateKey } from '@/lib/client-ip'
 import { readJsonObject } from '@/lib/read-json'
@@ -23,7 +23,8 @@ const CONSENT_VERSION = 'monitor-2026-12'
  * e-mail novo, já inscrito ou no limite, para não revelar quem assina.
  */
 export async function POST(req: NextRequest) {
-  if (!rateLimiter.check(`subscribe:${rateKey(getClientIp(req))}`).allowed) {
+  const client = rateKey(getClientIp(req))
+  if (!rateLimiter.check(`subscribe:${client}`).allowed) {
     return NextResponse.json({ error: 'Muitos envios. Tente novamente em instantes.' }, { status: 429 })
   }
 
@@ -52,12 +53,16 @@ export async function POST(req: NextRequest) {
   if (!store || !emailEnabled()) {
     return NextResponse.json({ error: 'O monitoramento está indisponível no momento. Tente mais tarde.' }, { status: 503 })
   }
-  if (!confirmLimiter.check('all').allowed) {
-    return NextResponse.json({ error: 'Muitos pedidos de monitoramento agora. Tente mais tarde.' }, { status: 503 })
+  if (!subscribeLimiter.check(client).allowed) {
+    return NextResponse.json({ error: 'Muitos pedidos de monitoramento. Tente novamente em uma hora.' }, { status: 429 })
   }
   try {
     const token = store.requestSubscription(email, url, CONSENT_VERSION)
     if (token) {
+      // Só envio de verdade gasta o teto; o pedido não confirmado é apagado em 48 h.
+      if (!confirmLimiter.check('all').allowed) {
+        return NextResponse.json({ error: 'Muitos pedidos de monitoramento agora. Tente mais tarde.' }, { status: 503 })
+      }
       const confirmUrl = `${SITE_URL}/api/subscribe/confirm?token=${encodeURIComponent(token)}`
       await sendEmail(email, formatConfirmEmail({ url, confirmUrl }))
     }

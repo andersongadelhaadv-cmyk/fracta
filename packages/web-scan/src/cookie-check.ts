@@ -7,11 +7,18 @@ import { stableFindingId } from '@fracta/core'
  */
 function cookieName(raw: string): string {
   const name = raw.split(/[=;]/)[0].trim().replace(/[^\w!#$%&'*+.^`|~-]/g, '?').slice(0, 64)
-  return name.slice(0, 100) || '(sem nome)'
+  return name || '(sem nome)'
 }
 
 /** Cada achado ocupa ~1 KB no relatório salvo: sem teto, um site com 900 cookies grava mais de 1 MB. */
 const MAX_COOKIE_FINDINGS = 20
+
+/** Total de cookies sem flags quando o relatório só detalha parte deles; null se detalha todos. */
+export function truncatedCookieTotal(findings: Finding[]): number | null {
+  const more = findings.find((f) => f.agent === 'COOKIE Check' && f.severity === 'info')
+  const total = /^cookies sem flags: (\d+)$/.exec(more?.evidence ?? '')
+  return total ? Number(total[1]) : null
+}
 
 /** Analisa headers Set-Cookie (passivo). Cookie sem Secure/HttpOnly/SameSite → finding low. */
 export function findCookieIssues(setCookies: string[], saas: string, runId: string): Finding[] {
@@ -62,6 +69,7 @@ export function findCookieIssues(setCookies: string[], saas: string, runId: stri
     camada: 'security',
     severity: 'info',
     title: `Mais ${rest} cookie(s) sem flags de segurança`,
+    evidence: `cookies sem flags: ${out.length}`,
     description: `O site define ${out.length} cookies sem todas as flags. O relatório detalha ${kept.length}; os outros ${rest} têm o mesmo tipo de problema.`,
     recommendation: 'Aplique Secure, HttpOnly e SameSite a todos os cookies de sessão e remova os que não usa.',
     createdAt: new Date(),
