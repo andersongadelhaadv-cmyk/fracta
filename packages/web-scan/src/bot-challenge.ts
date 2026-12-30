@@ -6,7 +6,7 @@ export interface ChallengeResult {
 }
 
 /** Só a página de desafio do Cloudflare tem isto. */
-const CF_CHALLENGE = /<title>\s*(?:just a moment|um momento)|cf_chl_opt|_cf_chl/i
+const CF_CHALLENGE = /<title>\s*(?:just a moment|um momento)(?:\.{3}|…)?\s*<|cf_chl_opt|_cf_chl/i
 /**
  * Aparece no desafio, mas também em página normal: o Cloudflare injeta um script de
  * `challenge-platform` em páginas comuns. Só vale junto com status de bloqueio.

@@ -95,7 +95,7 @@ jobs:
               if (atual) {
                 await github.rest.issues.createComment({
                   owner, repo, issue_number: atual.number,
-                  body: '✅ Frota recuperada — nenhuma regressão no último scan. Fechando automaticamente.',
+                  body: '✅ Nenhuma regressão no último scan. Se alguma referência foi refeita (régua nova), o resumo do run diz qual. Fechando automaticamente.',
                 })
                 await github.rest.issues.update({ owner, repo, issue_number: atual.number, state: 'closed' })
               }

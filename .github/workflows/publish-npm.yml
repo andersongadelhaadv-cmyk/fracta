@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read # baixar o artefato do job anterior
       contents: read
       id-token: write # OIDC: login no npm e provenance (origem do build verificável)
     steps:

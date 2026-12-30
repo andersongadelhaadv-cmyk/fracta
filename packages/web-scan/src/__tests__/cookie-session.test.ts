@@ -39,6 +39,9 @@ describe('cookies no monitor', () => {
     expect(a.findings[0].id).toBe(b.findings[0].id)
     expect(diffScans(a, b)).toMatchObject({ regressed: false, newFindings: [] })
   })
+  it('sufixo aleatório curto também não', () => {
+    expect(diffScans(scan('s_3f1a22bc=x'), scan('s_90ab12cd=y')).regressed).toBe(false)
+  })
   it('perder uma flag num cookie já listado é achado novo', () => {
     const d = diffScans(scan('session=x; HttpOnly; SameSite=Lax'), scan('session=x; SameSite=Lax'))
     expect(d.regressed).toBe(true)

@@ -333,9 +333,11 @@ export class InfraAgent implements SecurityAgent {
    * host:porta de uma URL. `expose: ["5432"]` não tem mapeamento e não publica.
    */
   private publishedDbPorts(line: string): Array<{ port: number; nome: string; mapping: string }> {
-    if (!/^\s*(?:-|ports\s*:|["'[])/.test(line)) return []
+    // Compose em linha: `db: { image: pg, ports: ["5432:5432"] }`. Só a lista de portas interessa.
+    const inline = /[{,]\s*["']?ports["']?\s*:\s*(\[[^\]]*\])/.exec(line)?.[1]
+    if (!inline && !/^\s*(?:-|ports\s*:|["'[])/.test(line)) return []
     const out: Array<{ port: number; nome: string; mapping: string }> = []
-    for (const [mapping, ip, host, container] of line.replace(/\s#.*$/, '').matchAll(PORT_MAPPING)) {
+    for (const [mapping, ip, host, container] of (inline ?? line.replace(/\s#.*$/, '')).matchAll(PORT_MAPPING)) {
       if (ip && LOOPBACK.test(ip)) continue
       const db = DB_PORTS.find(d => coversPort(container, d.port)) ?? DB_PORTS.find(d => coversPort(host, d.port))
       if (db) out.push({ ...db, mapping })

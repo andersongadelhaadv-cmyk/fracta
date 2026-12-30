@@ -103,9 +103,13 @@ export function isPlainStringLiteral(expr: string): boolean {
 }
 
 const QUERY_KEY = /^(?:select|include|omit|where|data|orderBy|_count|distinct)$/
-const CORS_SIBLING = /\b(?:credentials|allowedHeaders|exposedHeaders|optionsSuccessStatus|preflightContinue)\s*:/
+const CORS_SIBLING = /\b(?:credentials|allowedHeaders|exposedHeaders|optionsSuccessStatus|preflightContinue|methods|maxAge)\s*:/
 
-/** `origin:` em `index` pertence a uma configuração de CORS (e não, por ex., a um `select` do Prisma)? */
+/**
+ * `origin: '*'` ou `origin: true` em `index` pode ser configuração de CORS? As opções podem ser
+ * montadas longe do `cors()`, então na dúvida acusa: só escapa o que é claramente uma consulta
+ * (`select: { origin: true }`) ou, no caso de `true`, um arquivo que nem fala de CORS.
+ */
 export function isInsideCorsConfig(relPath: string, src: string, masked: string, index: number): boolean {
   // Dentro de string/template não há estrutura para subir: decide pela vizinhança.
   if (masked[index] !== src[index]) return /cors/i.test(src.slice(Math.max(0, index - 300), index))
@@ -122,16 +126,17 @@ export function isInsideCorsConfig(relPath: string, src: string, masked: string,
     // `register(cors, { ... })`, inclusive com `require('@fastify/cors')`.
     if (masked[open] === '(' && !/[{;]/.test(masked.slice(open + 1, child)) && /cors/i.test(src.slice(open + 1, child))) return true
 
-    if (child === index) {
+    if (child === index && masked[open] === '{') {
       const close = closingIndex(masked, open)
       if (close > 0) {
         if (CORS_SIBLING.test(masked.slice(open, close))) return true
-        if (/^\s*(?:as|satisfies)\s+\w*cors/i.test(src.slice(close + 1, close + 60))) return true
+        const type = src.slice(close + 1, close + 60)
+        if (/^\s*(?:as|satisfies)\s+\w*cors/i.test(type)) return true
+        if (/^\s*(?:as|satisfies)\s+Prisma\b/.test(type)) return false
       }
-      // Opções montadas antes e passadas pelo nome: `const o = {...}; app.use(cors(o))`.
-      const name = before.match(/\b(?:const|let|var)\s+(\w+)[^=\n]*=$/)?.[1]
-      if (name && new RegExp(`cors\\w*['"\`)\\s]*[(,]\\s*${name}\\b`, 'i').test(src)) return true
+      const declared = header.match(/([\w$]+)\s*(?::[^=]*)?=$/)?.[1]
+      if (/:\s*Prisma\./.test(header) || (declared && /(?:select|include|where)$/i.test(declared))) return false
     }
   }
-  return /cors[^/]*$/i.test(relPath)
+  return !/^origin\s*:\s*true/.test(src.slice(index)) || /cors/i.test(relPath) || /cors/i.test(masked)
 }

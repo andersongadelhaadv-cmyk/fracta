@@ -61,3 +61,9 @@ describe('InfraAgent — id não depende da linha', () => {
     expect(new Set(f.map(x => x.id)).size).toBe(3)
   })
 })
+
+it('compose em linha', async () => {
+  const f = await compose('  a: { image: pg, ports: ["5432:5432"] }\n  b: { image: pg, ports: ["127.0.0.1:5433:5432"], environment: { U: "x:6379:6379" } }\n')
+  expect(f.map(x => x.evidence).join()).toContain('5432:5432')
+  expect(f).toHaveLength(1)
+})

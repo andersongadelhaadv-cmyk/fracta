@@ -40,14 +40,14 @@ const toEntry = ({ grade, score, verdict, scannedAt, engine, checks }: DomainRes
  *  - update: igual ou melhor, a catraca sobe.
  *  - regressed: piorou de verdade; mantém a referência boa e alerta.
  *  - rebase: as notas não são comparáveis (regras ou checks diferentes); refaz a referência e avisa.
- *  - keep: o scan atual não serve de referência (parcial, ou fora do ar com outra régua).
+ *  - keep: o scan atual não serve de referência (parcial).
  */
 type Outcome = 'update' | 'regressed' | 'rebase' | 'keep'
 
 function compare(r: DomainResult, base: BaselineEntry | undefined): Outcome {
   if (!base) return 'update'
   const sameEngine = r.engine === base.engine
-  if (r.grade === null) return base.verdict !== 'ok' ? 'update' : sameEngine ? 'regressed' : 'keep'
+  if (r.grade === null) return base.verdict !== 'ok' ? 'update' : 'regressed'
   if (base.grade === null) return 'update'
   if (!sameEngine) return 'rebase'
   const extra = (r.checks ?? []).some((c) => !base.checks?.includes(c))
@@ -82,7 +82,7 @@ export function baselineNotices(results: DomainResult[], baseline: Baseline): st
     const outcome = compare(r, base)
     const why = base?.engine !== r.engine ? 'as regras do Fracta mudaram' : 'o conjunto de checks mudou'
     if (outcome === 'rebase') return [`${r.label} (${r.domain}): referência refeita, ${why} (${base.grade} → ${r.grade})`]
-    if (outcome === 'keep') return [`${r.label} (${r.domain}): scan ${r.grade ? 'parcial' : 'inconclusivo'}, referência anterior mantida`]
+    if (outcome === 'keep') return [`${r.label} (${r.domain}): scan parcial, referência anterior mantida`]
     return []
   })
 }

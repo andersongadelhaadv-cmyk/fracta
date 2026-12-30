@@ -6,6 +6,8 @@ import { grade } from '../grader.js'
 import { diffScans } from '../diff.js'
 import { httpsFinding } from '../https-check.js'
 import { detectBotChallenge } from '../bot-challenge.js'
+import { DnsAgent } from '@fracta/agent-dns'
+import type { PassiveScanResult } from '../types.js'
 
 const OK = {
   'content-type': 'text/html', 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY',
@@ -78,4 +80,36 @@ describe('challenge-platform em página comum do Cloudflare', () => {
     expect(detectBotChallenge(200, cf, '<script>window._cf_chl_opt={}</script>').challenged).toBe(true)
     expect(detectBotChallenge(200, cf, '<title>Just a moment...</title>').challenged).toBe(true)
   })
+})
+
+describe('correção parcial não é piora, e o caminho de volta é', () => {
+  const both = (a: PassiveScanResult, b: PassiveScanResult) =>
+    [diffScans({ ...a, engine: 'e' }, { ...b, engine: 'e' }).regressed, diffScans({ ...b, engine: 'e' }, { ...a, engine: 'e' }).regressed]
+  const { 'strict-transport-security': _h, ...noHsts } = csp(FULL)
+  const { 'x-frame-options': _x, ...noXfo } = csp(FULL.replace("frame-ancestors 'none'", 'frame-ancestors *'))
+
+  it('HSTS ausente → curto', async () => {
+    expect(both(await scan(noHsts), await scan({ ...noHsts, 'strict-transport-security': 'max-age=300' }))).toEqual([false, true])
+  })
+  it('X-Frame-Options publicado com frame-ancestors aberto', async () => {
+    expect(both(await scan(noXfo), await scan({ ...noXfo, 'x-frame-options': 'DENY' }))).toEqual([false, true])
+  })
+  it.each([
+    ['DMARC p=none', { d: 'v=DMARC1; p=none' }, false], ['SPF ?all', { s: 'v=spf1 a ?all' }, false],
+    ['SPF +all, que é pior que nenhum', { s: 'v=spf1 +all' }, true],
+  ])('%s', async (_n, rec: { d?: string; s?: string }, worse) => {
+    const dns = async (r: { d?: string; s?: string }) => {
+      const findings = await new DnsAgent({
+        resolveTxt: async (h: string) => { const v = h.startsWith('_dmarc.') ? r.d : h === 'x.com' ? r.s : undefined; return v ? [[v]] : [] },
+        resolveMx: async () => [{ exchange: 'mx.x.com', priority: 1 }],
+      }).run({ target: { name: 'x', url: 'https://x.com', stack: [] }, depth: 'full', agents: [], runId: 'r', startedAt: new Date() })
+      return { url: 'https://x.com/', findings, ...grade(findings), verdict: 'ok', checks: [], scannedAt: '' } as PassiveScanResult
+    }
+    expect(both(await dns({}), await dns(rec))[0]).toBe(worse)
+    if (!worse) expect(both(await dns({}), await dns(rec))[1]).toBe(true)
+  })
+})
+it('título comum com "Um momento" não é desafio', () => {
+  const page = (t: string) => detectBotChallenge(200, { server: 'cloudflare' }, `<title>${t}</title>`).challenged
+  expect([page('Um momento de paz | Blog'), page('Um momento…'), page('Just a moment...')]).toEqual([false, true, true])
 })

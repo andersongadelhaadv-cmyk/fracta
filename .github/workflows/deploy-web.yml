@@ -43,7 +43,10 @@ jobs:
           publicar=true
           no_ar=$(curl -sS -m 20 https://fracta.pro/api/health | jq -r '.commit // empty') || no_ar=''
           if [ "$EVENTO" != "workflow_dispatch" ] && [[ "$no_ar" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$no_ar^{commit}"; then
-            if git diff --quiet "$no_ar" HEAD -- apps/web packages package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/deploy-web.yml; then
+            # CI antiga que terminou depois, ou reexecutada: publicar voltaria o site no tempo.
+            if git merge-base --is-ancestor HEAD "$no_ar"; then
+              publicar=false
+            elif git diff --quiet "$no_ar" HEAD -- apps/web packages package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/deploy-web.yml; then
               publicar=false
             fi
           fi

@@ -18,7 +18,7 @@ function cookieName(raw: string): string {
   const name = raw.split(/[=;]/)[0].trim()
     .replace(/^(ASPSESSIONID)[A-Z]{8}$/i, '$1*')
     .replace(/^(\.AspNetCore\.(?:Correlation|OpenIdConnect\.Nonce)\.).+$/i, '$1*')
-    .replace(/([_.-])[0-9a-f]{16,}$/i, '$1*')
+    .replace(/([_.-])(?=[0-9a-f]*\d)[0-9a-f]{8,}$/i, '$1*')
     .replace(/[^\w!#$%&'*+.^`|~-]/g, '?').slice(0, 64)
   return name || NO_NAME
 }

@@ -39,6 +39,22 @@ const CHECK_OF_AGENT: Record<string, string> = {
   'LGPD-lite (beta)': 'cookies+lgpd',
   'DNS Agent': 'email-dns',
 }
+/** Proteções que podem faltar por inteiro ou estar fracas: `absent` é o pior estado de cada uma. */
+const PROTECTIONS: Array<{ about: RegExp; absent: RegExp }> = [
+  { about: /\bSPF\b/, absent: /^Sem registro SPF/ },
+  { about: /\bDMARC\b/, absent: /^Sem registro DMARC/ },
+  { about: /\bHSTS\b|: strict-transport-security$/, absent: /: strict-transport-security$/ },
+  { about: /frame-ancestors|: x-frame-options$/, absent: /: x-frame-options$/ },
+]
+const WEIGHT: Finding['severity'][] = ['info', 'low', 'medium', 'high', 'critical']
+
+/** Quem não tinha a proteção e publicou uma versão fraca dela melhorou: o achado novo só troca de nome. */
+function isPartialFix(f: Finding, previous: Finding[], currKeys: Set<string>): boolean {
+  return PROTECTIONS.some(({ about, absent }) => about.test(f.title) && previous.some((p) =>
+    p.agent === f.agent && absent.test(p.title) && !currKeys.has(findingKey(p)) &&
+    WEIGHT.indexOf(f.severity) <= WEIGHT.indexOf(p.severity)))
+}
+
 const checkOf = (f: Finding): string | undefined =>
   isHttpsProblem(f, 'no-redirect') ? 'http-redirect' : CHECK_OF_AGENT[f.agent]
 
@@ -69,7 +85,7 @@ export function diffScans(previous: PassiveScanResult, current: PassiveScanResul
   const worseCookies = new Set(worsenedCookies(previous.findings, current.findings))
   const isNew = (f: Finding): boolean => {
     if (f.agent === 'COOKIE Check') return worseCookies.has(f)
-    return !prevKeys.has(findingKey(f)) && (hadCsp || !isCspFinding(f))
+    return !prevKeys.has(findingKey(f)) && (hadCsp || !isCspFinding(f)) && !isPartialFix(f, previous.findings, currKeys)
   }
   const badCertificate = (f: Finding) => isHttpsProblem(f, 'bad-certificate')
   const newFindings = current.findings.filter((f) => isNew(f) && (comparable(f) || badCertificate(f)))

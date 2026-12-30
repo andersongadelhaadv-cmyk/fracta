@@ -129,10 +129,11 @@ describe('régua (engine e checks) na referência', () => {
     expect(buildReport(now, [], '', notices)).toContain(`- ${notices[0]}`)
     expect(diffAgainstBaseline([at('D', 'v2')], ratchetBaseline(now, b))).toHaveLength(1)
   })
-  it('fora do ar na troca de régua não apaga a última nota', () => {
+  it('fora do ar na troca de régua não apaga a última nota e continua alertando', () => {
     const b = base(at('A', 'v1'))
-    expect(ratchetBaseline([at(null, 'v2', [])], b)).toEqual(b)
-    expect(baselineNotices([at(null, 'v2', [])], b)).toHaveLength(1)
+    const down = [at(null, 'v2', [])]
+    expect(ratchetBaseline(down, b)).toEqual(b)
+    expect(diffAgainstBaseline(down, b)).toMatchObject([{ kind: 'went-inconclusive' }])
   })
   it('scan parcial não sobe a referência, mas queda nele é real', () => {
     const b = base(at('B', 'v2'))

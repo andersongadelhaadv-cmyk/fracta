@@ -46,8 +46,9 @@ describe('CORS', () => {
   it.each([
     'prisma.lead.findMany({ select: { id: true, origin: true } })',
     'const leadSelect = { id: true, origin: true } satisfies Prisma.LeadSelect',
-    "const rota = { origin: '*', destino: 'x' }",
-    "import cors from 'cors'\nconst filtro = { origin: true }\napp.use(cors(opcoes))",
+    'const f: Prisma.LeadSelect = { origin: true }',
+    'const filtro = { origin: true }',
+    "import cors from 'cors'\nconst leadSelect = { origin: true }\napp.use(cors(opcoes))",
     'app.use(cors(async (req, cb) => { await db.lead.findMany({ select: { origin: true } }) }))',
   ])('não acusa: %s', async (code) => { expect(await count('CORS permissivo', code)).toBe(0) })
 
@@ -64,6 +65,13 @@ describe('CORS', () => {
     'app.use(cors((req, cb) => cb(null, { origin: true })))',
     'const re = /[`\'"]/g\napp.use(cors({ origin: true }))',
     "const headers = { 'Access-Control-Allow-Origin': '*' }",
+    // Opções montadas longe do cors():
+    "const base = { origin: '*' }; app.use(cors({ ...base, methods: ['GET'] }))",
+    "let options\noptions = { origin: '*', methods: 'GET' }\napp.use(cors(options))",
+    "class A { private opts = { origin: '*' }; f() { app.use(cors(this.opts)) } }",
+    "function opts() { return { origin: true } }\napp.use(cors(opts()))",
+    "export const httpOptions = { origin: '*' }",
+    "export const httpOptions = { origin: true, methods: 'GET' }",
   ])('acusa: %s', async (code) => { expect(await count('CORS permissivo', code)).toBe(1) })
 
   it('arquivo de configuração de CORS', async () => {
