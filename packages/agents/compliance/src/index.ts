@@ -3,7 +3,7 @@ import { join, relative } from 'node:path'
 import type {
   SecurityAgent, ScanScope, Finding, AgentCategory, Severity, ProposedFix,
 } from '@fracta/core'
-import { SkippedCheck, stableFindingId } from '@fracta/core'
+import { SkippedCheck, createSnippetKeyer, stableFindingId } from '@fracta/core'
 import { parsePrismaModels, buildInventory, detectOperators, type InventoryEntry, type OperatorMatch } from './lgpd-inventory.js'
 import { findPolicyDoc, diffPolicyVsCode } from './lgpd-policy.js'
 
@@ -32,16 +32,25 @@ function extOf(relPath: string): string {
 const MAX_FILE_BYTES = 2_000_000 // não tenta ler arquivos enormes (ex.: bundles, lockfiles gigantes)
 
 /**
- * Identificadores de dado pessoal sensível sob a LGPD no contexto desta família
- * de produtos (jurídico/previdenciário brasileiro). CPF/CNIS/dados previdenciários
- * e processos criminais são DADO SENSÍVEL (art. 5º, II) → responsabilização agravada.
+ * Termos que não deveriam aparecer em log nem em query sem escopo. A LGPD só chama de SENSÍVEL
+ * o rol do art. 5º, II (saúde, biometria, religião...): CPF, CNIS, benefício e processo criminal
+ * ficam fora dele, e aqui são "dado pessoal de alto risco" (classificação do Fracta).
+ * CNPJ identifica empresa, não pessoa natural, e não entra.
  */
-const SENSITIVE_TERM =
-  /\b(cpf|cnpj|cnis|rg|senha|password|passwd|token|processo|prontuario|prontuário|nis|pis|cartao|cartão|beneficio|benefício)\b/i
+const LEGAL_SENSITIVE_TERM = 'prontuario|prontuário'
+const HIGH_RISK_TERM = 'cpf|cnis|rg|processo|nis|pis|cartao|cartão|beneficio|benefício'
+const CREDENTIAL_TERM = 'senha|password|passwd|token'
+const RISKY_TERM = new RegExp(`\\b(${LEGAL_SENSITIVE_TERM}|${HIGH_RISK_TERM}|${CREDENTIAL_TERM})\\b`, 'i')
 
 // Mesma regex, mas global, para extrair QUAL termo casou (sem expor o valor logado).
-const SENSITIVE_TERM_GLOBAL =
-  /\b(cpf|cnpj|cnis|rg|senha|password|passwd|token|processo|prontuario|prontuário|nis|pis|cartao|cartão|beneficio|benefício)\b/gi
+const RISKY_TERM_GLOBAL = new RegExp(RISKY_TERM.source, 'gi')
+
+/** Nome correto do que casou, do mais grave para o menos. */
+function dataKind(terms: string): string {
+  if (new RegExp(LEGAL_SENSITIVE_TERM, 'i').test(terms)) return 'dado sensível'
+  if (new RegExp(`\\b(?:${HIGH_RISK_TERM})\\b`, 'i').test(terms)) return 'dado pessoal de alto risco'
+  return 'credencial'
+}
 
 // Chamadas de log: console.log/error/info e logger.*( / this.logger.*(
 const LOG_CALL =
@@ -101,6 +110,7 @@ export class ComplianceAgent implements SecurityAgent {
 
     const findings: Finding[] = []
     const files = await this.collectFiles(repoPath)
+    const keyFor = createSnippetKeyer()
 
     // Estado agregado para os checks de repositório inteiro.
     let mentionsSensitiveAnywhere = false
@@ -113,7 +123,7 @@ export class ComplianceAgent implements SecurityAgent {
 
       const lines = file.content.split(/\r?\n/)
 
-      if (SENSITIVE_TERM.test(file.content)) mentionsSensitiveAnywhere = true
+      if (RISKY_TERM.test(file.content)) mentionsSensitiveAnywhere = true
       if (TLS_SIGNAL.test(file.content)) hasTlsSignal = true
 
       // Check 2 (sinal): senha + escrita no DB no mesmo arquivo.
@@ -129,12 +139,12 @@ export class ComplianceAgent implements SecurityAgent {
         if (LOG_CALL.test(line)) {
           const hit = this.matchSensitiveLog(line)
           if (hit) {
-            findings.push(this.sensitiveInLog(scope, file.relPath, lineNo, hit))
+            findings.push(this.sensitiveInLog(scope, file.relPath, lineNo, hit, keyFor('sensitive-in-log', file.relPath, line)))
           }
         }
 
         // ---- Check 3: isolamento de tenant — query PERTO de dado sensível ----
-        // ROUND 3 (Veredicto): antes o gate era file-level (`SENSITIVE_TERM.test(file.content)`),
+        // ROUND 3 (Veredicto): antes o gate era file-level (`RISKY_TERM.test(file.content)`),
         // então UMA menção incidental a "token" (publicShareToken) ou "benefício" (numa string de
         // prompt) num service de 1400 linhas classificava o arquivo inteiro como sensível e flaggava
         // TODOS os findMany (39 FP num só arquivo). Agora exige o termo sensível na VIZINHANÇA da
@@ -143,7 +153,7 @@ export class ComplianceAgent implements SecurityAgent {
         // legítimo costuma estar no select/where/comentário da própria query).
         if (PRISMA_FIND.test(line) && this.hasSensitiveTermNearby(lines, i)) {
           if (!this.hasTenantScopeNearby(lines, i)) {
-            findings.push(this.tenantIsolation(scope, file.relPath, lineNo))
+            findings.push(this.tenantIsolation(scope, file.relPath, lineNo, keyFor('tenant-isolation-sensitive', file.relPath, line)))
           }
         }
       }
@@ -379,9 +389,11 @@ export class ComplianceAgent implements SecurityAgent {
   private dataInventory(scope: ScanScope, inv: InventoryEntry[]): Finding {
     const rule = 'lgpd-data-inventory'
     const totalSens = inv.reduce((n, e) => n + e.sensivel.length, 0)
+    const totalRisk = inv.reduce((n, e) => n + e.altoRisco.length, 0)
     const lines = inv.map(e => {
       const parts = [
         e.sensivel.length ? `sensível: ${e.sensivel.join(', ')}` : '',
+        e.altoRisco.length ? `alto risco: ${e.altoRisco.join(', ')}` : '',
         e.pessoal.length ? `pessoal: ${e.pessoal.join(', ')}` : '',
       ].filter(Boolean)
       return `• ${e.model} → ${parts.join(' | ')}`
@@ -393,14 +405,17 @@ export class ComplianceAgent implements SecurityAgent {
       category: this.category,
       camada: this.category,
       severity: 'info' as Severity,
-      title: `Inventário de dados pessoais ancorado no schema (rascunho de ROPA) — ${inv.length} modelos, ${totalSens} campos sensíveis`,
+      title: `Inventário de dados pessoais ancorado no schema (rascunho de ROPA) — ${inv.length} modelos, ${totalSens} campos sensíveis, ${totalRisk} de alto risco`,
       description:
         'Li o schema Prisma e montei o esqueleto de um INVENTÁRIO DE DADOS / ROPA (Art. 37) ' +
         'ancorado no seu código — não num formulário auto-declarado. Modelos com dado pessoal:\n' +
         lines.join('\n') +
-        '\n\nHeurística determinística por nome de campo (zero IA) — pode ter falso-positivo/negativo. ' +
+        '\n\n"Sensível" é o rol do Art. 5º, II da LGPD. "Alto risco" (CPF, CNIS, processo, credencial...) é ' +
+        'classificação do Fracta, não categoria da lei. CNPJ não entra; confira os que identificam ' +
+        'pessoa natural (ex.: MEI). ' +
+        'Heurística determinística por nome de campo (zero IA) — pode ter falso-positivo/negativo. ' +
         'Cada tratamento ainda precisa de finalidade, base legal e retenção (o julgamento jurídico).',
-      evidence: `${inv.length} modelos com dado pessoal; ${totalSens} campos classificados como sensíveis (Art. 5º, II).`,
+      evidence: `${inv.length} modelos com dado pessoal; ${totalSens} campos sensíveis (Art. 5º, II); ${totalRisk} de alto risco.`,
       recommendation:
         'Use isto como ponto de partida do ROPA: para cada modelo/finalidade, defina base legal ' +
         '(Art. 7º/11), prazo de retenção (Art. 15/16) e compartilhamentos. Dado sensível exige ' +
@@ -468,7 +483,7 @@ export class ComplianceAgent implements SecurityAgent {
     const adjacentLabels = Array.from(rawArgs.matchAll(/([\p{L}]+)\s*[:=]\s*\$\{/gu)).map(m => m[1]).join(' ')
     const haystack = `${interpolations} ${codeArgs} ${adjacentLabels}`
 
-    const matches = haystack.match(SENSITIVE_TERM_GLOBAL)
+    const matches = haystack.match(RISKY_TERM_GLOBAL)
     if (!matches || matches.length === 0) return null
     // termos únicos, normalizados em minúsculas — não inclui valores.
     const term = Array.from(new Set(matches.map(m => m.toLowerCase()))).join(', ')
@@ -486,11 +501,11 @@ export class ComplianceAgent implements SecurityAgent {
     return line.slice(openParen + 1) // não fechou na linha (chamada multi-linha) → até o fim
   }
 
-  private sensitiveInLog(scope: ScanScope, relPath: string, line: number, hit: SensitiveLogHit): Finding {
-    const rule = `sensitive-in-log:${relPath}:${line}`
+  private sensitiveInLog(scope: ScanScope, relPath: string, line: number, hit: SensitiveLogHit, rule: string): Finding {
+    const kind = dataKind(hit.term)
     const proposedFix: ProposedFix = {
       description:
-        'Remova o dado sensível do log ou aplique mascaramento/redação antes de logar ' +
+        'Remova o valor do log ou aplique mascaramento/redação antes de logar ' +
         '(ex.: logar apenas um id de correlação, ou mascarar CPF como ***.***.***-**). ' +
         'Prefira um logger estruturado com redação automática de campos sensíveis.',
       riskOfApplying:
@@ -505,20 +520,18 @@ export class ComplianceAgent implements SecurityAgent {
       category: this.category,
       camada: this.category,
       severity: 'high' as Severity,
-      title: `Possível dado sensível em log: ${relPath}:${line}`,
+      title: `Possível ${kind} em log: ${relPath}:${line}`,
       description:
-        'Dado sensível pode estar sendo gravado em log em texto plano (LGPD). ' +
-        'A chamada de log nesta linha referencia um identificador sensível ' +
-        `(termo casado: ${hit.term}). Dados como CPF/CNIS/dados previdenciários e ` +
-        'processos criminais são DADO SENSÍVEL sob a LGPD (art. 5º, II), com ' +
-        'responsabilização agravada se vazados via logs.',
+        `A chamada de log nesta linha pode gravar ${kind} em texto plano (termo casado: ${hit.term}).` +
+        (kind === 'dado pessoal de alto risco'
+          ? ' CPF, CNIS e processo criminal não estão no rol de dado sensível da LGPD (art. 5º, II), mas o ' +
+            'vazamento expõe o titular a fraude e constrangimento; por isso o Fracta os trata como de alto risco.'
+          : ''),
       // SANITIZADO: apenas arquivo:linha + termo. Nunca o valor logado.
-      evidence: `${relPath}:${line} (termo sensível: ${hit.term})`,
+      evidence: `${relPath}:${line} (termo: ${hit.term})`,
       recommendation:
-        'Nunca registre dado sensível em texto plano. Mascare ou remova o valor do log ' +
-        '(LGPD art. 6º — segurança/prevenção; art. 46 — medidas de segurança). ' +
-        'Dado previdenciário/criminal é dado sensível: o vazamento por log acarreta ' +
-        'responsabilização agravada do controlador.',
+        'Mascare ou remova o valor do log ' +
+        '(LGPD art. 6º — segurança/prevenção; art. 46 — medidas de segurança).',
       proposedFix,
       createdAt: new Date(),
     }
@@ -576,7 +589,7 @@ export class ComplianceAgent implements SecurityAgent {
       recommendation:
         'Confirme manualmente como as senhas são armazenadas. Se forem persistidas por este ' +
         'serviço, aplique argon2/bcrypt. LGPD art. 46 exige medidas técnicas adequadas para ' +
-        'proteger dados pessoais — credenciais comprometidas costumam expor dado sensível dos titulares.',
+        'proteger dados pessoais — credenciais comprometidas costumam expor os dados dos titulares.',
       proposedFix,
       createdAt: new Date(),
     }
@@ -605,13 +618,12 @@ export class ComplianceAgent implements SecurityAgent {
     const start = Math.max(0, idx - 6)
     const end = Math.min(lines.length, idx + 7)
     for (let i = start; i < end; i++) {
-      if (SENSITIVE_TERM.test(lines[i])) return true
+      if (RISKY_TERM.test(lines[i])) return true
     }
     return false
   }
 
-  private tenantIsolation(scope: ScanScope, relPath: string, line: number): Finding {
-    const rule = `tenant-isolation-sensitive:${relPath}:${line}`
+  private tenantIsolation(scope: ScanScope, relPath: string, line: number, rule: string): Finding {
     const proposedFix: ProposedFix = {
       description:
         'Adicione um filtro de tenant/owner no `where` da query (ex.: ' +
@@ -630,19 +642,18 @@ export class ComplianceAgent implements SecurityAgent {
       camada: this.category,
       severity: 'low' as Severity,
       confidence: 'low', // heurística p/ revisão humana (pode ser RLS/middleware ou query global)
-      title: `Query sem escopo de tenant em arquivo com dado sensível: ${relPath}:${line}`,
+      title: `Query sem escopo de tenant perto de dado pessoal de alto risco ou credencial: ${relPath}:${line}`,
       description:
         'HEURÍSTICA PARA REVISÃO HUMANA. Uma chamada Prisma findMany/findFirst nesta linha ' +
-        'não referencia tenantId/ownerId/accountId/orgId nas linhas próximas, e o arquivo ' +
-        'manipula dado sensível. Cruza com a verificação de tenant do StackAgent, mas aqui ' +
-        'restrita a arquivos que tocam dado sensível — onde a falta de isolamento implica ' +
-        'exposição de DADO SENSÍVEL sob a LGPD (responsabilização agravada). Pode ser falso ' +
+        'não referencia tenantId/ownerId/accountId/orgId nas linhas próximas, e o trecho ' +
+        'menciona dado pessoal de alto risco (CPF, CNIS, processo...) ou credencial. Cruza com a ' +
+        'verificação de tenant do StackAgent, mas restrita a esses trechos, onde a falta de ' +
+        'isolamento expõe dados de um cliente a outro. Pode ser falso ' +
         'positivo se o escopo for aplicado por RLS/middleware ou se a query for legitimamente global.',
       evidence: `${relPath}:${line} — findMany/findFirst sem where com tenantId/ownerId/accountId/orgId nas proximidades.`,
       recommendation:
         'Verifique manualmente se a query é multi-tenant. Se for, escope por tenant/owner do ' +
-        'usuário autenticado. LGPD: vazamento cross-tenant de dado sensível (previdenciário/' +
-        'criminal/CPF) gera responsabilização agravada do controlador.',
+        'usuário autenticado (LGPD art. 46 — proteção contra acesso não autorizado).',
       proposedFix,
       createdAt: new Date(),
     }
@@ -656,7 +667,7 @@ export class ComplianceAgent implements SecurityAgent {
     const proposedFix: ProposedFix = {
       description:
         'Garanta TLS/HTTPS de ponta a ponta (HSTS via helmet, cookies com `secure: true`, ' +
-        'redirecionamento http→https) e avalie criptografia em repouso para os campos sensíveis.',
+        'redirecionamento http→https) e avalie criptografia em repouso para os campos de alto risco.',
       riskOfApplying:
         'PROPOSTA — não aplicada. É uma HEURÍSTICA conservadora: TLS pode estar terminado no ' +
         'proxy/load balancer (nginx, Cloudflare) fora deste repositório. Forçar HTTPS/HSTS ' +
@@ -672,18 +683,17 @@ export class ComplianceAgent implements SecurityAgent {
       confidence: 'low', // heurística conservadora (TLS pode terminar no proxy/LB) — avisa, não derruba
       title: 'Criptografia em trânsito/repouso não evidenciada',
       description:
-        'O repositório manipula dado sensível, mas não foi encontrado sinal de TLS/HTTPS ' +
-        'forçado (sem `https`, sem cookie `secure: true`, sem HSTS/helmet) no código. ' +
+        'O repositório menciona dado pessoal de alto risco ou credencial, mas não foi encontrado ' +
+        'sinal de TLS/HTTPS forçado (sem `https`, sem cookie `secure: true`, sem HSTS/helmet) no código. ' +
         'HEURÍSTICA CONSERVADORA — requer verificação humana: a terminação TLS pode ocorrer ' +
-        'em proxy/LB (nginx, Cloudflare) fora deste repositório. Sob a LGPD (art. 46), dados ' +
-        'sensíveis (previdenciário/criminal/CPF) exigem medidas de segurança como criptografia ' +
-        'em trânsito e, quando aplicável, em repouso.',
-      evidence: 'Repositório com dado sensível e sem evidência em código de TLS/HTTPS/secure cookie/HSTS.',
+        'em proxy/LB (nginx, Cloudflare) fora deste repositório. A LGPD (art. 46) exige medidas ' +
+        'técnicas para proteger dados pessoais; criptografia em trânsito e, quando aplicável, em ' +
+        'repouso são medidas usuais.',
+      evidence: 'Repositório com dado pessoal de alto risco ou credencial e sem evidência em código de TLS/HTTPS/secure cookie/HSTS.',
       recommendation:
         'Confirme manualmente que todo tráfego é HTTPS (TLS no app ou no proxy) e que cookies ' +
         'de sessão usam `secure`/`httpOnly`. Avalie criptografia em repouso para campos ' +
-        'sensíveis. LGPD art. 46 exige medidas técnicas proporcionais ao risco — dado sensível ' +
-        'eleva o padrão exigido.',
+        'de alto risco (LGPD art. 46).',
       proposedFix,
       createdAt: new Date(),
     }

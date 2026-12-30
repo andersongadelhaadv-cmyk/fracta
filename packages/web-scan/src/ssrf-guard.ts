@@ -173,8 +173,8 @@ export function isBlockedPort(port: string | number | null | undefined): boolean
  * endereço resolvível. Lança SsrfError. Resolver injetável p/ teste.
  *
  * NOTA: a defesa contra obfuscação IPv4 (decimal/octal/hex) depende da
- * normalização do `dns.lookup` (literais como 2130706433 viram 127.0.0.1 e caem
- * na checagem pós-resolução). Trocar o resolver por `dns.resolve*` quebraria isso.
+ * normalização do `new URL()`: em http/https, 2130706433 vira 127.0.0.1 e cai na
+ * checagem de literal, com qualquer resolvedor.
  */
 export async function validateScanUrl(
   input: string,

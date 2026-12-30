@@ -12,7 +12,7 @@ export function GET() {
   try {
     const store = getStore()
     if (store !== null) {
-      return Response.json({ ok: true, store: 'up' }, { status: 200 })
+      return Response.json({ ok: true, store: 'up', commit: process.env.FRACTA_COMMIT || null }, { status: 200 })
     }
     return Response.json({ ok: false, store: 'down' }, { status: 503 })
   } catch {

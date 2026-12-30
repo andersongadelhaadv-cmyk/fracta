@@ -36,7 +36,7 @@ describe('ComplianceAgent', () => {
     await writeFile(join(repoDir, 'svc.ts'), code)
 
     const findings = await new ComplianceAgent().run(scopeFor(repoDir))
-    const hit = findings.find(f => f.title.startsWith('Possível dado sensível em log'))
+    const hit = findings.find(f => /^Possível .+ em log/.test(f.title))
     expect(hit).toBeDefined()
     expect(hit!.severity).toBe('high')
     expect(hit!.camada).toBe('compliance')
@@ -51,7 +51,7 @@ describe('ComplianceAgent', () => {
 
     // rule key determinística e id estável.
     const a = await new ComplianceAgent().run(scopeFor(repoDir))
-    expect(a.find(f => f.title.startsWith('Possível dado sensível em log'))!.id).toBe(hit!.id)
+    expect(a.find(f => /^Possível .+ em log/.test(f.title))!.id).toBe(hit!.id)
 
     // proposedFix sempre com riskOfApplying honesto.
     expect(hit!.proposedFix).toBeDefined()
@@ -72,7 +72,7 @@ describe('ComplianceAgent', () => {
       ].join('\n'),
     )
     const findings = await new ComplianceAgent().run(scopeFor(repoDir))
-    expect(findings.filter(f => f.title.startsWith('Possível dado sensível em log'))).toHaveLength(0)
+    expect(findings.filter(f => /^Possível .+ em log/.test(f.title))).toHaveLength(0)
   })
 
   it('NÃO flagga console.log dentro de STRING/COMENTÁRIO (conteúdo de blog/docs, não logging real)', async () => {
@@ -85,7 +85,7 @@ describe('ComplianceAgent', () => {
       ].join('\n'),
     )
     const findings = await new ComplianceAgent().run(scopeFor(repoDir))
-    expect(findings.filter(f => f.title.startsWith('Possível dado sensível em log'))).toHaveLength(0)
+    expect(findings.filter(f => /^Possível .+ em log/.test(f.title))).toHaveLength(0)
   })
 
   it('AINDA flagga quando o VALOR logado é sensível: ${password}, cpf=${user.cpf}, token=${t} (recall)', async () => {
@@ -98,7 +98,7 @@ describe('ComplianceAgent', () => {
       ].join('\n'),
     )
     const findings = await new ComplianceAgent().run(scopeFor(repoDir))
-    const logs = findings.filter(f => f.title.startsWith('Possível dado sensível em log'))
+    const logs = findings.filter(f => /^Possível .+ em log/.test(f.title))
     expect(logs.length).toBe(3) // os três são TP e devem continuar sendo pegos
   })
 
@@ -201,7 +201,7 @@ describe('ComplianceAgent', () => {
     await writeFile(join(repoDir, 'node_modules', 'pkg', 'i.ts'), 'console.log(`cpf=${x}`)\n')
 
     const findings = await new ComplianceAgent().run(scopeFor(repoDir))
-    const logs = findings.filter(f => f.title.startsWith('Possível dado sensível em log'))
+    const logs = findings.filter(f => /^Possível .+ em log/.test(f.title))
     expect(logs).toHaveLength(1)
     expect(logs[0].evidence).toContain('src/deep.ts')
     expect(logs[0].evidence).toContain('token')
@@ -216,7 +216,7 @@ describe('ComplianceAgent', () => {
     await writeFile(join(repoDir, '.claude', 'worktrees', 'wt-b', 'src', 'deep.ts'), 'logger.info(`token=${t}`)\n')
 
     const findings = await new ComplianceAgent().run(scopeFor(repoDir))
-    const logs = findings.filter(f => f.title.startsWith('Possível dado sensível em log'))
+    const logs = findings.filter(f => /^Possível .+ em log/.test(f.title))
     expect(logs).toHaveLength(1) // só a árvore principal
     expect(logs[0].evidence).toContain('src/deep.ts')
     expect(logs.some(f => /worktrees/.test(f.evidence ?? ''))).toBe(false)

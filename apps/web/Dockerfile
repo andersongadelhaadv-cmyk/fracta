@@ -31,4 +31,10 @@ COPY --from=builder --chown=nextjs:nextjs /app/apps/web/public ./apps/web/public
 USER nextjs
 EXPOSE 3850
 VOLUME /data
+# Commit publicado: /api/health o informa, e o deploy compara com o master. No fim, para não
+# invalidar o cache das camadas acima a cada commit.
+ARG FRACTA_COMMIT=
+ENV FRACTA_COMMIT=$FRACTA_COMMIT
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3850/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "apps/web/server.js"]

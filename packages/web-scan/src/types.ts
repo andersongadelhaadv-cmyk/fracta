@@ -5,7 +5,7 @@ import type { Finding } from '@fracta/core'
  * compara scans de versões diferentes, senão o assinante recebe "seu site piorou" quando
  * quem mudou foi o Fracta.
  */
-export const ENGINE_VERSION = '2026-12-24'
+export const ENGINE_VERSION = '2026-12-30'
 
 export type ScanGrade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F'
 
@@ -33,6 +33,8 @@ export interface PassiveScanResult {
   finalUrl?: string
   /** Versão das regras. Ausente em scans antigos. */
   engine?: string
+  /** Só no scan que gerou alerta de certificado: o último scan com nota antes dele. */
+  previousScanId?: string
 }
 
 /** Erro tipado de validação SSRF — a URL foi recusada antes de qualquer fetch. */

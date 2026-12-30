@@ -75,7 +75,7 @@ describe('HeadersAgent', () => {
     expect(xcto).toBeDefined()
   })
 
-  it('flags CORS wildcard as high', async () => {
+  it('CORS wildcard sem credenciais é informativo', async () => {
     ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(() =>
       Promise.resolve(
         responseWith({
@@ -93,7 +93,7 @@ describe('HeadersAgent', () => {
 
     const cors = findings.find(f => f.title.includes('CORS wildcard'))
     expect(cors).toBeDefined()
-    expect(cors?.severity).toBe('high')
+    expect(cors?.severity).toBe('info')
   })
 
   // ─── Issue #11: stack-aware recommendations ────────────────────────────────

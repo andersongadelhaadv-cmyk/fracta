@@ -8,12 +8,15 @@ import { ZapApiSupporter } from '@/components/ZapApiSupporter'
 import { Footer } from '@/components/Footer'
 import { CopyBlock } from '@/components/CopyBlock'
 import { MCP_INSTALL_CMD } from '@/lib/config'
+import { gradedFleet } from '@/lib/fleet'
+import { getStore } from '@/lib/scan-store'
 
 // `/?url=...` é a mesma página: o canonical evita duplicata no índice.
 export const metadata: Metadata = { alternates: { canonical: 'https://fracta.pro' } }
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ url?: string | string[] }> }) {
   const { url } = await searchParams
+  const fleet = gradedFleet(getStore())
   return (
     <main className="relative">
       {/* nav */}
@@ -22,23 +25,23 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
       {/* hero */}
       <section className="relative overflow-hidden border-b border-border">
         <div className="grid-backdrop pointer-events-none absolute inset-0" aria-hidden />
-        <div className="relative mx-auto grid max-w-content items-center gap-12 px-5 py-16 lg:grid-cols-2 lg:py-24">
+        <div className="relative mx-auto grid max-w-content grid-cols-1 items-center gap-12 px-5 py-4 sm:py-16 lg:grid-cols-2 lg:py-14 xl:py-24">
           <div>
-            <p className="font-mono text-xs uppercase tracking-wide text-accent">scanner passivo · headers · TLS · cookies · LGPD</p>
-            <h1 className="mt-4 text-4xl font-semibold leading-[1.1] tracking-tight text-text sm:text-5xl">
-              O que o seu SaaS entrega<br />antes mesmo do login.
+            <p className="hidden font-mono text-xs uppercase tracking-wide text-accent sm:block">scanner passivo · headers · TLS · cookies · LGPD</p>
+            <h1 className="text-3xl font-semibold leading-[1.1] tracking-tight text-text sm:mt-4 sm:text-5xl">
+              O que o seu SaaS entrega <br className="hidden sm:inline" />antes mesmo do login.
             </h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted">
+            <p className="mt-3 max-w-xl leading-relaxed text-muted sm:mt-5 sm:text-lg">
               O Fracta lê os headers de segurança, o TLS, as flags de cookie e sinais de LGPD do seu site — só com
               requisições passivas. Nota A–F na hora, detecção determinística (sem palpite de IA), e dizemos quando
               <span className="text-text"> não</span> conseguimos verificar.
             </p>
-            <div className="mt-8 max-w-xl">
+            <div className="mt-5 max-w-xl sm:mt-8">
               <ScanForm autoFocus initialUrl={typeof url === 'string' ? url.slice(0, 2048) : ''} />
             </div>
             <p className="mt-5 text-sm text-muted">
               <span className="font-mono font-medium text-accent">100% grátis</span>{' '}
-              <span className="text-faint font-mono text-xs">· sem cadastro · resultado na hora · open-source · 12 SaaS da nossa frota auditados</span>
+              <span className="text-faint font-mono text-xs">· sem cadastro · resultado na hora · open-source{fleet.length > 1 && ` · ${fleet.length} SaaS da nossa frota auditados`}</span>
             </p>
           </div>
           <div className="relative">
@@ -158,7 +161,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
       </section>
 
       {/* prova: notas reais da frota */}
-      <FleetProof />
+      <FleetProof fleet={fleet} />
 
       {/* auto-auditoria LGPD — praticamos o que pregamos */}
       <section className="border-b border-border">

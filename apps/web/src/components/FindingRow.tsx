@@ -1,5 +1,16 @@
 import type { Finding } from '@fracta/core'
 import { sevColor, sevLabel } from '@/lib/grade-ui'
+import { parseInline, type Inline } from '@/lib/inline-md'
+
+function InlineParts({ parts }: { parts: Inline[] }) {
+  return parts.map((p, i) => {
+    if (p.type === 'code') return <code key={i} className="break-words font-mono text-[0.9em] text-text">{p.text}</code>
+    if (p.type === 'bold') return <strong key={i} className="font-semibold text-text"><InlineParts parts={p.children} /></strong>
+    return <span key={i}>{p.text}</span>
+  })
+}
+
+const Inline = ({ text }: { text: string }) => <InlineParts parts={parseInline(text)} />
 
 /** Renderiza a recomendação tratando cercas de código markdown (```lang … ```). */
 function Recommendation({ text }: { text: string }) {
@@ -22,7 +33,7 @@ function Recommendation({ text }: { text: string }) {
             {p.text}
           </pre>
         ) : (
-          <span key={i}>{p.text.replace(/\s+/g, ' ')}</span>
+          <Inline key={i} text={p.text.replace(/\s+/g, ' ')} />
         ),
       )}
     </span>
@@ -46,7 +57,7 @@ export function FindingRow({ finding }: { finding: Finding }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-medium text-text">{finding.title}</p>
-          <p className="mt-1 text-sm leading-relaxed text-muted">{finding.description}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted"><Inline text={finding.description} /></p>
           {finding.evidence && (
             <pre className="mt-2 overflow-x-auto rounded border border-border bg-bg px-3 py-2 font-mono text-xs text-muted">
               {finding.evidence}
@@ -60,7 +71,7 @@ export function FindingRow({ finding }: { finding: Finding }) {
           )}
           {finding.proposedFix && (
             <div className="mt-2 rounded-md border border-accent/20 bg-surface/50 px-3 py-2 text-sm">
-              <span className="font-mono text-[10px] uppercase tracking-wide text-accent">correção proposta · gated</span>
+              <span className="font-mono text-[10px] uppercase tracking-wide text-accent">correção sugerida · você decide se aplica</span>
               <div className="mt-1 text-text/80">
                 <Recommendation text={finding.proposedFix.description} />
               </div>
@@ -69,7 +80,7 @@ export function FindingRow({ finding }: { finding: Finding }) {
               )}
               {finding.proposedFix.riskOfApplying && (
                 <p className="mt-1.5 text-xs text-faint">
-                  <span className="text-muted">risco de aplicar:</span> {finding.proposedFix.riskOfApplying}
+                  <span className="text-muted">risco de aplicar:</span> <Inline text={finding.proposedFix.riskOfApplying} />
                 </p>
               )}
             </div>

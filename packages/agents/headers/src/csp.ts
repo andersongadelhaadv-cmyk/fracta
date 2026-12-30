@@ -49,6 +49,43 @@ const broadScript = (list: string[]): boolean => {
   return list.some(v => isAnyHost(v) || v === 'data:')
 }
 
+const ENTITIES: Record<string, string> = { quot: '"', apos: "'", '#39': "'", '#x27': "'", '#34': '"', '#x22': '"', amp: '&' }
+
+/**
+ * CSP declarada em `<meta http-equiv>` no `<head>`, sem as diretivas que o navegador ignora ali.
+ * O HTML é hostil: cada busca avança o cursor ou encerra, então o tempo é linear.
+ */
+export function metaCsp(html: string): string {
+  const policies: string[] = []
+  const next = /<!--|<(script|style|noscript|template|title)\b|<meta\b|<body\b|<\/head\b/gi
+  for (let m = next.exec(html); m; m = next.exec(html)) {
+    const token = m[0].toLowerCase()
+    if (token === '<body' || token === '</head') break
+    const close = m[1] ? new RegExp(`</${m[1]}`, 'gi') : token === '<!--' ? /-->/g : />/g
+    close.lastIndex = next.lastIndex
+    const end = close.exec(html)
+    if (!end) break
+    const attrs = token === '<meta' ? html.slice(next.lastIndex, end.index) : ''
+    next.lastIndex = close.lastIndex
+    if (!/\shttp-equiv\s*=\s*["']?content-security-policy(?:["'\s/]|$)/i.test(attrs)) continue
+    const content = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)
+    const policy = (content?.[1] ?? content?.[2] ?? '')
+      .replace(/&(#?\w{2,4});/g, (all, name: string) => ENTITIES[name.toLowerCase()] ?? all)
+      .split(';').map(d => d.trim())
+      .filter(d => d && !/^(?:frame-ancestors|report-uri|sandbox)(?:\s|$)/i.test(d))
+    if (policy.length > 0) policies.push(policy.join('; '))
+  }
+  return policies.join(', ')
+}
+
+export const CSP_MISSING_TITLE = 'Content-Security-Policy ausente'
+export const CSP_REPORT_ONLY_TITLE = 'CSP presente apenas em Report-Only (não bloqueia)'
+
+/** Pelo título: é o que identifica a regra depois que o relatório é salvo (o id é um hash). */
+export const isCspFinding = (f: { title: string }): boolean => /^(?:CSP|Content-Security-Policy)\b/.test(f.title)
+/** O achado diz que o site não tem nenhum CSP em imposição? */
+export const isCspAbsent = (f: { title: string }): boolean => f.title === CSP_MISSING_TITLE || f.title === CSP_REPORT_ONLY_TITLE
+
 /** Alguma política (em imposição) impede que um site qualquer embuta a página em iframe? */
 export function restrictsFraming(header: string): boolean {
   return parsePolicies(header).some((p) => {
@@ -60,7 +97,8 @@ export function restrictsFraming(header: string): boolean {
 /**
  * Análise DETERMINÍSTICA de um Content-Security-Policy (parseia a policy, não só a
  * presença). Confiança alta — é o texto real do header. Prioriza o que ANULA a
- * proteção (unsafe-inline em script = high) sobre o que é só endurecimento (low).
+ * proteção (unsafe-inline em script = medium) sobre o que é só endurecimento (low).
+ * Nada passa de medium: um CSP fraco nunca é pior que não ter CSP.
  *
  * Havendo mais de uma política, o navegador exige que TODAS permitam: um defeito só
  * existe quando nenhuma delas o bloqueia.
@@ -77,10 +115,10 @@ export function analyzeCsp(header: string): CspIssue[] {
   /** Diretiva sem fallback em default-src: ausente ou liberada para qualquer host em todas as políticas. */
   const open = (dir: string): boolean => policies.every(p => p.get(dir)?.some(isAnyHost) ?? true)
 
-  // 'unsafe-inline' em script-src ANULA a principal proteção do CSP → high.
+  // 'unsafe-inline' em script-src ANULA a principal proteção do CSP → medium, como a ausência.
   if (holds(p => [scriptElem(p), scriptAttr(p)], inlineAllowed)) {
     issues.push({
-      rule: 'csp-unsafe-inline-script', severity: 'high',
+      rule: 'csp-unsafe-inline-script', severity: 'medium',
       title: "CSP com 'unsafe-inline' em script-src",
       detail: "'unsafe-inline' autoriza QUALQUER script inline — inclusive o injetado por XSS. Isso anula a principal proteção do CSP: o header existe, mas contra XSS não vale quase nada.",
       recommendation: "Remova 'unsafe-inline' de script-src e use nonce por request ou hash dos scripts inline (com 'strict-dynamic').",

@@ -5,19 +5,18 @@ import { Footer } from '@/components/Footer'
 import { Header } from '@/components/Header'
 import { ACTIONS, CURL, JS, RESPONSE } from '@/lib/api-examples'
 import { CACHE_TTL_MS, RATE_LIMIT, TARGET_RATE_LIMIT } from '@/lib/config'
+import { social } from '@/lib/seo'
 
 const URL_DOCS = 'https://fracta.pro/docs/api'
 const min = (ms: number) => ms / 60_000
 
+const DESCRIPTION = 'Analise qualquer site público com um POST: nota A–F, achados e correções em JSON. Sem chave e sem cadastro. Exemplos em curl, JavaScript e GitHub Actions.'
+
 export const metadata: Metadata = {
   title: 'API gratuita de segurança e LGPD para sites',
-  description: 'Analise qualquer site público com um POST: nota A–F, achados e correções em JSON. Sem chave e sem cadastro. Exemplos em curl, JavaScript e GitHub Actions.',
+  description: DESCRIPTION,
   alternates: { canonical: URL_DOCS },
-  openGraph: {
-    title: 'API do Fracta: nota de segurança de um site em JSON',
-    url: URL_DOCS,
-    images: [{ url: '/brand/og.png', width: 1200, height: 630, alt: 'Fracta' }],
-  },
+  ...social({ title: 'API do Fracta: nota de segurança de um site em JSON', description: DESCRIPTION, url: URL_DOCS }),
 }
 
 const ERRORS = [
@@ -31,7 +30,7 @@ const ERRORS = [
   ['429', 'target_rate_limited', 'o site foi analisado vezes demais, por qualquer pessoa'],
   ['500', 'internal_error', 'erro interno do Fracta'],
   ['502', 'scan_failed', 'a análise falhou do nosso lado'],
-  ['503', 'busy', 'muitas análises ao mesmo tempo'],
+  ['503', 'busy', 'muitas análises ao mesmo tempo, no site todo ou suas (máximo de 3 por IP)'],
 ] as const
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

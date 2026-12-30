@@ -118,3 +118,21 @@ describe('checkLgpdLite (v2)', () => {
     })
   })
 })
+
+describe('LGPD-lite: só afirma o que verificou', () => {
+  const SPA = '<head><script type="module" src="/a.js"></script></head><body><div id="root"></div></body>'
+  it('SPA com HTML vazio: não verificado (info), com o mesmo id do "sem link"', () => {
+    const [f] = checkLgpdLite(SPA, [], 'demo', 'r')
+    expect(f).toMatchObject({ severity: 'info', title: expect.stringContaining('não verificada') })
+    expect(f.id).toBe(checkLgpdLite('<p>oi</p>', [], 'demo', 'r')[0].id)
+    expect(checkLgpdLite(SPA + 'texto '.repeat(60), [], 'demo', 'r')[0].severity).toBe('low')
+  })
+  it('não atribui regra de cookies ao art. 8º e cita legítimo interesse', () => {
+    const f = checkLgpdLite('<script src="https://www.googletagmanager.com/gtag/js"></script> privacidade', ['_ga=1'], 'demo', 'r')
+    expect(f).toHaveLength(2)
+    for (const { description } of f) {
+      expect(description).toMatch(/legítimo interesse/)
+      expect(description).not.toMatch(/8º|exige(m)? consentimento/)
+    }
+  })
+})

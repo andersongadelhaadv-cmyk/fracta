@@ -95,7 +95,7 @@ jobs:
               if (atual) {
                 await github.rest.issues.createComment({
                   owner, repo, issue_number: atual.number,
-                  body: '✅ Frota recuperada — nenhuma regressão no último scan. Fechando automaticamente.',
+                  body: '✅ Nenhuma regressão no último scan. Se alguma referência foi refeita (régua nova), o resumo do run diz qual. Fechando automaticamente.',
                 })
                 await github.rest.issues.update({ owner, repo, issue_number: atual.number, state: 'closed' })
               }
@@ -123,6 +123,13 @@ jobs:
 
             if (atual) {
               await github.rest.issues.update({ owner, repo, issue_number: atual.number, title, body })
+              // Editar a issue não notifica ninguém; comentar, sim. Só quando há piora que ela não listava.
+              const novas = lines.filter((l) => !(atual.body ?? '').includes(l))
+              if (novas.length) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: atual.number, body: ['🔻 Piora nova nesta verificação:', '', ...novas].join('\n'),
+                })
+              }
               core.info(`Issue #${atual.number} atualizada (${regs.length} regressões).`)
             } else {
               await github.rest.issues.create({ owner, repo, title, body, labels: ['fleet-regression', 'monitor', 'security'] })

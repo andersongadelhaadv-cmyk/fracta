@@ -291,7 +291,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         : `Nota ${r.grade} (${r.score}/100)`
       const bySev = r.findings.reduce<Record<string, number>>((m, f) => ((m[f.severity] = (m[f.severity] ?? 0) + 1), m), {})
       const lines = r.findings.map(fmtFinding)
-      const txt = `Scan passivo de ${r.url}\n${head} · checks: ${r.checks.map(c => `${c.name}=${c.status}`).join(', ')}\nSeveridades: ${JSON.stringify(bySev)}\n\n${lines.length > 0 ? untrustedBlock(lines.join('\n')) : '(sem achados nos checks executados)'}`
+      const txt = `Scan passivo de ${r.url}\n${r.finalUrl ? `O site redirecionou: a ${r.grade ? 'nota' : 'análise'} é da página de ${new URL(r.finalUrl).host}, não de ${new URL(r.url).host}.\n` : ''}${head} · checks: ${r.checks.map(c => `${c.name}=${c.status}`).join(', ')}\nSeveridades: ${JSON.stringify(bySev)}\n\n${lines.length > 0 ? untrustedBlock(lines.join('\n')) : '(sem achados nos checks executados)'}`
       return reply(txt + promoFooter())
     }
 
@@ -324,7 +324,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       } catch (e) {
         const msg = e instanceof Error && e.name === 'BrowserUnavailableError'
           ? e.message
-          : `Falha na verificação em runtime: ${oneLine(e instanceof Error ? e.message : String(e))}`
+          : `Falha na verificação em runtime.\n${untrustedBlock(oneLine(e instanceof Error ? e.message : String(e)))}`
         return reply(msg, true)
       }
     }
@@ -340,7 +340,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       } catch (e) {
         const msg = e instanceof Error && e.name === 'BrowserUnavailableError'
           ? e.message
-          : `Falha na auditoria de CSP em runtime: ${oneLine(e instanceof Error ? e.message : String(e))}`
+          : `Falha na auditoria de CSP em runtime.\n${untrustedBlock(oneLine(e instanceof Error ? e.message : String(e)))}`
         return reply(msg, true)
       }
     }

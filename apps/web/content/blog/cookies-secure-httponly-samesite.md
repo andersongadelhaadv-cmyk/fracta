@@ -1,5 +1,6 @@
 ---
 title: "Cookies Secure, HttpOnly e SameSite: o que são e por que faltam no seu site"
+seoTitle: "Cookies Secure, HttpOnly e SameSite: o que são"
 description: "Entenda as flags Secure, HttpOnly e SameSite de cookie, por que elas faltam no seu site e como blindar o cookie de sessão contra XSS e CSRF."
 slug: "cookies-secure-httponly-samesite"
 date: "2026-06-30"

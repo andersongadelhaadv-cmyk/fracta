@@ -1,5 +1,6 @@
 ---
 title: "Security headers para SaaS: o guia prático (e como testar de graça)"
+seoTitle: "Security headers para SaaS: o guia prático"
 description: "Guia prático de security headers para SaaS: HSTS, CSP, nosniff, frame-ancestors e mais — sintaxe real, erros comuns e como testar de graça."
 slug: "security-headers-saas"
 date: "2026-06-30"

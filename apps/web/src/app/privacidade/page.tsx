@@ -2,13 +2,18 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Wordmark } from '@/components/Wordmark'
 import { Footer } from '@/components/Footer'
+import { PRIVACY_EMAIL, REMOVAL_DAYS, removalMailto } from '@/lib/contact'
+import { social } from '@/lib/seo'
+
+const URL_PAGE = 'https://fracta.pro/privacidade'
+const DESCRIPTION = 'Como o Fracta trata dados pessoais — em conformidade com a LGPD (Lei 13.709/2018).'
 
 export const metadata: Metadata = {
   title: 'Política de Privacidade',
-  description: 'Como o Fracta trata dados pessoais — em conformidade com a LGPD (Lei 13.709/2018).',
+  description: DESCRIPTION,
+  alternates: { canonical: URL_PAGE },
+  ...social({ title: 'Política de Privacidade do Fracta', description: DESCRIPTION, url: URL_PAGE }),
 }
-
-const PRIVACY_EMAIL = 'contato@previusia.com.br'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -39,7 +44,7 @@ export default function Privacidade() {
 
         <Section title="O que coletamos">
           <ul className="list-disc space-y-2 pl-5">
-            <li><span className="text-text">URL que você analisa</span> e o <span className="text-text">resultado do scan</span> — armazenados para gerar o link compartilhável do relatório.</li>
+            <li><span className="text-text">URL que você analisa</span> e o <span className="text-text">resultado do scan</span> — armazenados para gerar o link compartilhável do relatório. Do endereço, descartamos o que vem depois de <code>?</code> e <code>#</code>; o caminho (<code>/pagina</code>) fica. Quem tiver o link lê o relatório.</li>
             <li><span className="text-text">E-mail</span> — apenas se você pedir o monitoramento de um site. É opcional. Guardamos o e-mail, o site monitorado, as datas do pedido e da confirmação e a versão do texto que você aceitou.</li>
             <li><span className="text-text">Endereço IP</span> — usado em memória só para limitar abuso (rate-limit). Não é associado ao seu scan nem persistido junto com ele.</li>
           </ul>
@@ -50,6 +55,19 @@ export default function Privacidade() {
           <p>Só se você clicar em <span className="text-text">Aceitar</span> no aviso de cookies usamos o <span className="text-text">Google Analytics 4</span> para contar visitas e saber quais páginas são úteis. Antes da sua escolha, ou se você recusar, o site não carrega o Google Analytics e não envia nada ao Google.</p>
           <p>Com o aceite, o Google Analytics grava os cookies <span className="text-text">_ga</span> e <span className="text-text">_ga_*</span> (validade de até 2 anos) e recebe dados de navegação: páginas visitadas, origem da visita, tipo de navegador e dispositivo e localização aproximada. Recursos de publicidade e o Google Signals ficam desligados. Nas páginas de relatório compartilhável, não enviamos o identificador do relatório nem o site analisado.</p>
           <p>Base legal: consentimento (LGPD art. 7º, I). Você pode mudar de ideia a qualquer momento em <span className="text-text">Preferências de cookies</span>, no rodapé; ao recusar, apagamos os cookies do Google Analytics do seu navegador.</p>
+        </Section>
+
+        <Section title="Medidor de visitas da Cloudflare">
+          <p>A Cloudflare, por onde passa o tráfego do site, pode carregar nas páginas o próprio medidor de visitas (<span className="text-text">Cloudflare Web Analytics</span>). Ele não usa cookies e não depende da sua escolha no aviso de cookies, que vale para o Google Analytics.</p>
+        </Section>
+
+        <Section title="API pública">
+          <p>A API (<code>/api/v1</code>) não pede chave nem cadastro e trata os mesmos dados que o formulário do site: guardamos a URL enviada, sem o que vem depois de <code>?</code> e <code>#</code>, e o resultado, que pode ser lido por quem tiver o link ou o identificador do relatório. Não envie URLs com dados pessoais.</p>
+          <p>O endereço IP de quem chama a API fica só na memória do aplicativo, para contar as análises e aplicar o limite de uso. O aplicativo não o grava no relatório. Também contamos o total de análises feitas pela API, sem identificar quem as fez.</p>
+        </Section>
+
+        <Section title="Remoção de relatório">
+          <p>É o dono do site analisado? <a href={removalMailto()} className="text-accent hover:underline">Peça a remoção do relatório</a> pelo e-mail {PRIVACY_EMAIL}, com o link do relatório. Tiramos do ar em até {REMOVAL_DAYS} dias.</p>
         </Section>
 
         <Section title="Para que usamos">

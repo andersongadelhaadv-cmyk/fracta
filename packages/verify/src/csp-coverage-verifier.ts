@@ -40,6 +40,30 @@ const INIT_SCRIPT = `(() => {
   });
 })()`
 
+/**
+ * O que volta do `evaluate` é escrito pela página, que pode trocar até o `Array.from`:
+ * só passa o que tem o tipo esperado, com teto.
+ */
+export function readObserved(raw: unknown): { violations: CspViolation[]; scripts: ScriptTag[] } {
+  const o = (raw ?? {}) as { violations?: unknown; scripts?: unknown }
+  const list = (v: unknown) => (Array.isArray(v) ? v.slice(0, 5_000) : [])
+    .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
+  const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 500) : '')
+  return {
+    violations: list(o.violations).map((v) => ({
+      violatedDirective: text(v.violatedDirective),
+      blockedURI: text(v.blockedURI) || 'inline',
+      disposition: v.disposition === 'report' ? 'report' : 'enforce',
+    })),
+    scripts: list(o.scripts).map((s) => ({
+      inline: s.inline === true,
+      src: text(s.src) || undefined,
+      hasNonce: s.hasNonce === true,
+      hasIntegrity: s.hasIntegrity === true,
+    })),
+  }
+}
+
 const READ_SCRIPT = `(() => ({
   violations: window.__fractaCsp || [],
   scripts: Array.from(document.querySelectorAll('script')).map((s) => ({
@@ -114,7 +138,7 @@ export class RuntimeCspVerifier {
       }
       if (!(await guarded.hostAllowed(page.url()))) return inconclusive()
 
-      const observed = await page.evaluate<{ violations: CspViolation[]; scripts: ScriptTag[] }>(READ_SCRIPT)
+      const observed = readObserved(await page.evaluate<unknown>(READ_SCRIPT))
 
       const findings = analyzeCspCoverage({
         saas,

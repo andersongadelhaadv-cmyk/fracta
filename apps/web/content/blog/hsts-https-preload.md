@@ -1,5 +1,6 @@
 ---
 title: "HSTS: o header que força HTTPS — e o erro de preload que pode te derrubar"
+seoTitle: "HSTS: como forçar HTTPS e o risco do preload"
 description: "Como o HSTS força HTTPS e fecha a brecha do SSL stripping — e por que o preload é uma armadilha difícil de reverter se você ativar cedo demais."
 slug: "hsts-https-preload"
 date: "2026-06-30"

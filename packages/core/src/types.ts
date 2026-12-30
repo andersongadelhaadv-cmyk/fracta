@@ -240,6 +240,23 @@ export function stableFindingId(parts: {
 }
 
 /**
+ * Chave de regra que não depende do número da linha: regra + arquivo + hash do trecho
+ * (espaços normalizados) + índice da ocorrência idêntica. Inserir uma linha acima não muda o
+ * id, e uma segunda ocorrência igual não herda a supressão da primeira.
+ * Crie um gerador por execução: o índice conta as ocorrências daquela varredura.
+ */
+export function createSnippetKeyer(): (rule: string, file: string, snippet: string) => string {
+  const seen = new Map<string, number>()
+  return (rule, file, snippet) => {
+    const hash = createHash('sha256').update(snippet.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16)
+    const base = `${rule}:${file}:${hash}`
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
+    return `${base}:${n}`
+  }
+}
+
+/**
  * Sinaliza que um check não rodou por falta de input (sem repoPath, stack incompatível,
  * staging não fornecido...). O orquestrador transforma em `CheckResult.status = 'skipped'`.
  * "Não verificado" ≠ "seguro". Qualquer outro throw vira `status: 'error'`.

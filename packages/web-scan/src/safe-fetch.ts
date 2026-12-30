@@ -1,7 +1,8 @@
 import { lookup as dnsLookup } from 'node:dns'
+import { isIP } from 'node:net'
 import { Agent, buildConnector, fetch as undiciFetch } from 'undici'
 import { FractaHttpClient, type HttpClientOptions, type HttpResponse, type RequestOptions } from '@fracta/core'
-import { isBlockedIp, isBlockedPort } from './ssrf-guard.js'
+import { isBlockedIp, isBlockedPort, type AddressResolver } from './ssrf-guard.js'
 
 type LookupCb = (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void
 
@@ -15,10 +16,11 @@ type LookupCb = (err: NodeJS.ErrnoException | null, address: unknown, family?: n
  * (`Location: http://127.0.0.1/`) ele conecta direto, sem passar por aqui — esse
  * caso é barrado no conector de `createSafeDispatcher`.
  */
-export function makeValidatingLookup(allowPrivate: boolean) {
+export function makeValidatingLookup(allowPrivate: boolean, resolve?: AddressResolver) {
+  const lookup = resolve ? lookupWith(resolve) : dnsLookup
   return (hostname: string, options: unknown, callback: LookupCb): void => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    dnsLookup(hostname, options as any, (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => {
+    lookup(hostname, options as any, (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => {
       if (err) return callback(err, address, family)
       const list = Array.isArray(address)
         ? (address as Array<{ address: string }>).map((a) => a.address)
@@ -34,12 +36,25 @@ export function makeValidatingLookup(allowPrivate: boolean) {
   }
 }
 
+/** Dá a um `AddressResolver` o contrato do `dns.lookup` que o Node usa ao conectar. */
+function lookupWith(resolve: AddressResolver) {
+  return (hostname: string, options: { all?: boolean; family?: number | string }, callback: LookupCb): void => {
+    resolve(hostname).then((ips) => {
+      const wanted = options.family === 4 || options.family === 6 ? options.family : 0
+      const list = ips.map((address) => ({ address, family: isIP(address) })).filter((a) => !wanted || a.family === wanted)
+      if (list.length === 0) return callback(Object.assign(new Error(`sem endereço para ${hostname}`), { code: 'ENOTFOUND' }), undefined)
+      if (options.all) return callback(null, list)
+      callback(null, list[0].address, list[0].family)
+    }, (e: NodeJS.ErrnoException) => callback(e, undefined))
+  }
+}
+
 /**
  * undici Agent que valida TODA conexão, inclusive cada hop de redirect que o `fetch`
  * seguir (C1): host literal e porta aqui no conector; nome de host no lookup acima.
  */
-export function createSafeDispatcher(allowPrivate = false): Agent {
-  const connector = buildConnector({ lookup: makeValidatingLookup(allowPrivate) as never, timeout: 8_000 })
+export function createSafeDispatcher(allowPrivate = false, resolve?: AddressResolver): Agent {
+  const connector = buildConnector({ lookup: makeValidatingLookup(allowPrivate, resolve) as never, timeout: 8_000 })
   return new Agent({
     connect: (options, callback) => {
       const host = options.hostname.replace(/^\[|\]$/g, '') // IPv6 literal vem entre colchetes

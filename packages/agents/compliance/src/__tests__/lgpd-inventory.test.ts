@@ -3,9 +3,16 @@ import { parsePrismaModels, classifyField, buildInventory, detectOperators } fro
 
 describe('classifyField', () => {
   it('classifica sensível', () => {
-    expect(classifyField('cpf')).toBe('sensivel')
-    expect(classifyField('senha')).toBe('sensivel')
     expect(classifyField('dadosSaude')).toBe('sensivel')
+    expect(classifyField('biometria')).toBe('sensivel')
+    expect(classifyField('religiao')).toBe('sensivel')
+  })
+  it('CPF, CNIS, processo criminal e senha são alto risco, não dado sensível do art. 5º, II', () => {
+    for (const f of ['cpf', 'cnis', 'processoCriminal', 'senha']) expect(classifyField(f)).toBe('altoRisco')
+  })
+  it('CNPJ não é dado pessoal; campo que também aceita CPF continua acusado', () => {
+    expect(classifyField('cnpj')).toBe('comum')
+    expect(classifyField('cpfCnpj')).toBe('altoRisco')
   })
   it('classifica pessoal', () => {
     expect(classifyField('email')).toBe('pessoal')
@@ -46,7 +53,8 @@ describe('parsePrismaModels + buildInventory', () => {
     const inv = buildInventory(parsePrismaModels(schema))
     expect(inv).toHaveLength(1) // Log não tem dado pessoal
     expect(inv[0].model).toBe('User')
-    expect(inv[0].sensivel).toContain('cpf')
+    expect(inv[0].altoRisco).toContain('cpf')
+    expect(inv[0].sensivel).toEqual([])
     expect(inv[0].pessoal).toEqual(expect.arrayContaining(['email', 'nome']))
   })
 })

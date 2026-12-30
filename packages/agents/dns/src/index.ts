@@ -96,6 +96,16 @@ const normalizeHost = (host: string): string => host.replace(/^www\./i, '').repl
 const hostingSuffix = (host: string): string | undefined =>
   HOSTING_SUFFIXES.find((s) => normalizeHost(host).endsWith(`.${s}`))
 
+/**
+ * O dono do site controla o DNS de e-mail deste host? Não em IP, host interno (1 label) ou
+ * subdomínio de plataforma: ali não há o que cobrar, e o check não se aplica.
+ */
+export const hasOwnEmailDns = (host: string): boolean => !isIP(host) && host.includes('.') && !hostingSuffix(host)
+
+/** Algum mecanismo do SPF autoriza um remetente? `v=spf1 -all` puro declara que o domínio não envia. */
+const spfHasSender = (record = ''): boolean =>
+  record.trim().split(/\s+/).some((t) => /^[+?~]?(?:include|a|mx|ip4|ip6|exists|ptr|redirect)(?:[:=/]|$)/i.test(t))
+
 /** Domínio registrável (eTLD+1) — SPF/DMARC vivem aqui, não no subdomínio. */
 export function registrableDomain(host: string): string {
   const labels = normalizeHost(host).split('.')
@@ -165,10 +175,7 @@ export class DnsAgent implements SecurityAgent {
   async run(scope: ScanScope): Promise<Finding[]> {
     let host: string
     try { host = new URL(scope.target.url).hostname } catch { return [] }
-    // IP ou host de 1 label (localhost/interno) não tem SPF/DMARC — pula (nada a auditar).
-    if (isIP(host) || !host.includes('.')) return []
-    // Em subdomínio de plataforma o dono do site não controla o DNS: não há o que cobrar dele.
-    if (hostingSuffix(host)) return []
+    if (!hasOwnEmailDns(host)) return []
     const domain = registrableDomain(host)
     const r = await analyzeEmailDns(domain, this.resolver)
     return this.toFindings(scope, r)
@@ -196,10 +203,12 @@ export class DnsAgent implements SecurityAgent {
   private toFindings(scope: ScanScope, r: EmailDnsResult): Finding[] {
     const out: Finding[] = []
     const d = r.domain
-    // Prioridade escala com uso de e-mail: domínio COM MX (envia/recebe) = medium;
-    // sem MX (não usa e-mail) = low — spoofing ainda é possível, mas prioridade menor.
+    // Domínio COM MX = medium; sem MX (não recebe, mas pode enviar) = low: prioridade menor.
     const missSev: Severity = r.hasMx ? 'medium' : 'low'
-    const noMxHint = r.hasMx ? '' : ' (o domínio não tem MX — mesmo assim, o NOME pode ser forjado; o ideal é travar com "-all"/p=reject).'
+    const noMxHint = r.hasMx ? '' : ' O domínio não tem MX: não recebe e-mail, mas ainda pode enviar, e o NOME dele pode ser forjado.'
+
+    // Só o próprio domínio pode declarar que não envia; a falta de MX não diz isso.
+    const neverSends = !r.hasMx && r.spf.all === 'fail' && (r.spf.count ?? 1) === 1 && !spfHasSender(r.spf.record)
 
     // SPF
     if (!r.spf.present) {
@@ -250,11 +259,13 @@ export class DnsAgent implements SecurityAgent {
       out.push(this.make(scope, 'dns-dmarc-missing', missSev,
         `Sem registro DMARC em ${d}`,
         `O domínio ${d} não tem DMARC (TXT em _dmarc.${d}). Sem DMARC, mesmo com SPF/DKIM os receptores não têm uma POLÍTICA para barrar e-mails forjados, e você não recebe relatórios de abuso.${noMxHint}`,
-        'Publique um DMARC começando por p=none (monitorar) e evolua para p=quarantine e p=reject; use rua= para receber relatórios.',
+        neverSends
+          ? `O SPF declara que o domínio não envia e-mail, então pode publicar direto: v=DMARC1; p=reject`
+          : 'Publique um DMARC começando por p=none (monitorar) e evolua para p=quarantine e p=reject; use rua= para receber relatórios.',
         {
-          description: r.hasMx
-            ? `Adicione um TXT no host "_dmarc.${d}":  v=DMARC1; p=none; rua=mailto:dmarc@${d}; fo=1  (monitora, não bloqueia). Após validar os relatórios, evolua para p=quarantine e depois p=reject.`
-            : `Adicione um TXT no host "_dmarc.${d}":  v=DMARC1; p=reject  (o domínio não envia e-mail — reject é seguro e trava spoofing de imediato).`,
+          description: !neverSends
+            ? `Adicione um TXT no host "_dmarc.${d}":  v=DMARC1; p=none; rua=mailto:${r.hasMx ? `dmarc@${d}` : '<caixa que recebe e-mail>'}; fo=1  (monitora, não bloqueia). Após validar os relatórios, evolua para p=quarantine e depois p=reject.`
+            : `Adicione um TXT no host "_dmarc.${d}":  v=DMARC1; p=reject  (o SPF "-all" sem remetentes já declara que o domínio não envia e-mail).`,
           riskOfApplying: 'PROPOSTA — p=none NÃO afeta entrega (só monitora). Só suba para quarantine/reject após confirmar que SPF/DKIM alinham no e-mail legítimo.',
         }))
     } else if ((r.dmarc.count ?? 1) > 1) {

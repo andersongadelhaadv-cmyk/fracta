@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { getAllPosts } from '@/lib/blog'
+import { social } from '@/lib/seo'
 
 const SITE = 'https://fracta.pro'
 
@@ -11,13 +12,11 @@ export const metadata: Metadata = {
   description:
     'Guias diretos de segurança web e LGPD para quem constrói SaaS no Brasil: security headers, cookies, HSTS, política de privacidade e o que a ANPD realmente cobra. Sem encheção, com como testar de graça.',
   alternates: { canonical: `${SITE}/blog`, types: { 'application/rss+xml': `${SITE}/rss.xml` } },
-  openGraph: {
-    type: 'website',
+  ...social({
     url: `${SITE}/blog`,
     title: 'Blog do Fracta — segurança web e LGPD para SaaS',
     description: 'Guias diretos de segurança web e LGPD para quem constrói SaaS no Brasil.',
-    images: [{ url: '/brand/og.png', width: 1200, height: 630, alt: 'Blog do Fracta' }],
-  },
+  }),
 }
 
 function fmtDate(iso: string): string {

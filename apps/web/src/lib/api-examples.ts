@@ -40,7 +40,7 @@ export const RESPONSE = `{
   "finalUrl": null,
   "verdict": "ok",
   "grade": "E",
-  "score": 38,
+  "score": 31,
   "checks": [{ "name": "security-headers", "status": "ok" }],
   "findings": [
     {
@@ -53,8 +53,8 @@ export const RESPONSE = `{
       "references": ["https://…"]
     }
   ],
-  "scannedAt": "2026-12-25T18:00:00.000Z",
-  "engine": "2026-12-24",
+  "scannedAt": "2026-12-30T18:00:00.000Z",
+  "engine": "2026-12-30",
   "reportUrl": "https://fracta.pro/r/374d876c-…",
   "cached": false
 }`

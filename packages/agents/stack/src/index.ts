@@ -3,7 +3,8 @@ import { join, relative, basename } from 'path'
 import type {
   SecurityAgent, ScanScope, Finding, AgentCategory, Severity, ProposedFix,
 } from '@fracta/core'
-import { SkippedCheck, stableFindingId } from '@fracta/core'
+import { SkippedCheck, createSnippetKeyer, stableFindingId } from '@fracta/core'
+import { closingIndex, firstArgument, isInsideCorsConfig, isPlainStringLiteral, maskCode } from './code-view.js'
 
 // __tests__ = fixtures deliberadamente vulneráveis (não é superfície de produção);
 // fracta-reports = saída do próprio scanner (escanear o próprio relatório é ruído).
@@ -11,7 +12,17 @@ import { SkippedCheck, stableFindingId } from '@fracta/core'
 const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', '.next', 'coverage', '.turbo', '__tests__', 'fracta-reports', 'benchmark-repo', '.worktrees', '.claude'])
 
 // Lê apenas arquivos de texto relevantes (código + config + env). Determinístico, read-only.
-const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|json|prisma)$/i
+const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|prisma)$/i
+const JS_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/i
+const OTHER_LANGUAGES: Record<string, string> = {
+  py: 'Python', rb: 'Ruby', php: 'PHP', java: 'Java', kt: 'Kotlin', scala: 'Scala', go: 'Go', rs: 'Rust',
+  cs: 'C#', ex: 'Elixir', exs: 'Elixir', swift: 'Swift', dart: 'Dart', c: 'C/C++', cpp: 'C/C++', cc: 'C/C++',
+}
+/** Dependência de terceiro dentro do repo não conta como código do projeto em outra linguagem. */
+const VENDORED = /(^|\/)(\.?venv|vendor|site-packages|__pycache__|target|Pods)\//
+/** A partir de quantos arquivos em outra linguagem o relatório avisa que só leu JS/TS. */
+const MANY_OTHER_FILES = 10
+const NEST_IMPORT = /^\s*(?:import|export)\b[^'"`;]*['"]@nestjs\/|\brequire\(\s*['"]@nestjs\//m
 const ENV_FILE = /(^|[\\/])\.env($|\.[^\\/]+$)/i
 const NEXT_CONFIG = /(^|[\\/])next\.config\.(js|ts|mjs|cjs)$/i
 
@@ -26,6 +37,8 @@ interface SourceFile {
 
 interface FindingInput {
   rule: string
+  /** Trecho que identifica a ocorrência: entra no id no lugar do número da linha. */
+  snippet?: string
   /** Chave de localização (string) usada só para o id estável. */
   location?: string
   /** Localização ESTRUTURADA (arquivo + linha) → vira `Finding.location` → SARIF region. */
@@ -50,7 +63,7 @@ interface FindingInput {
  * rate limiting (throttler), isolamento de tenant (heurística p/ revisão humana) e
  * frontend (segredos NEXT_PUBLIC_, CORS wildcard, chaves de provider hardcoded).
  *
- * `skipped` (nunca falso "seguro") quando falta repoPath.
+ * `skipped` (nunca falso "seguro") quando falta repoPath ou quando não há JS/TS para ler.
  */
 export class StackAgent implements SecurityAgent {
   name = 'STACK Agent'
@@ -64,22 +77,58 @@ export class StackAgent implements SecurityAgent {
       throw new SkippedCheck('sem repoPath — StackAgent precisa do repositório local para SAST')
     }
 
-    const sources = await this.collectFiles(repoPath)
-    const pkg = await this.readPackageJson(repoPath)
-    const isNest = this.detectNest(sources, pkg)
+    const { files: sources, otherLanguages } = await this.collectFiles(repoPath)
+    const deps = this.allDeps(sources)
+    const isNest = this.detectNest(sources, deps)
 
     const out: FindingInput[] = []
 
     this.checkHelmet(sources, isNest, out)
     this.checkRawSql(sources, out)
     this.checkValidationPipe(sources, isNest, out)
-    this.checkRateLimiting(sources, isNest, pkg, out)
+    this.checkRateLimiting(sources, isNest, deps, out)
     this.checkTenantIsolation(sources, out)
     this.checkNextPublicSecrets(sources, out)
     this.checkCorsWildcard(sources, out)
     this.checkHardcodedKeys(sources, out)
 
-    return out.map(f => this.toFinding(scope, f))
+    this.checkLanguageCoverage(sources, otherLanguages, out)
+
+    const keyFor = createSnippetKeyer()
+    return out.map(f => this.toFinding(scope, f.snippet === undefined || !f.at
+      ? f
+      : { ...f, rule: keyFor(f.rule, f.at.file, f.snippet) }))
+  }
+
+  /** Só JS/TS é analisado: sem ele não houve SAST, e "0 achados" não pode parecer verificado. */
+  private checkLanguageCoverage(sources: SourceFile[], other: Map<string, number>, out: FindingInput[]): void {
+    const js = sources.filter(s => JS_FILE.test(s.relPath)).length
+    const others = Array.from(other.values()).reduce((a, b) => a + b, 0)
+    const list = Array.from(other).sort((a, b) => b[1] - a[1]).map(([lang, n]) => `${lang} (${n})`).join(', ')
+    const recommendation =
+      'Use uma ferramenta de SAST que cubra o restante do código (ex.: Semgrep) antes de considerá-lo verificado.'
+
+    if (js === 0) {
+      const motivo = 'nenhum arquivo JavaScript/TypeScript encontrado: o StackAgent só analisa JS/TS' +
+        (list ? `, e o código deste repositório está em ${list}` : '')
+      if (out.length === 0) throw new SkippedCheck(motivo, true)
+      // Há achado em .env/config: mantém. "não testado" no título impede o scorecard de dar a categoria por verificada.
+      out.push({
+        rule: 'code-not-tested', severity: 'info', title: 'Código-fonte não testado: sem arquivo JS/TS',
+        description: `${motivo}.`, recommendation,
+      })
+      return
+    }
+    if (others <= js && others < MANY_OTHER_FILES) return
+    out.push({
+      rule: 'code-partially-tested',
+      severity: 'info',
+      title: others > js
+        ? 'Maior parte do código não testado: só JS/TS foi lido'
+        : 'Análise parcial: só os arquivos JS/TS foram lidos',
+      description: `Foram lidos ${js} arquivo(s) JS/TS. Ficaram de fora: ${list}. Ausência de achado neles não significa que estão seguros.`,
+      recommendation,
+    })
   }
 
   // ---------------------------------------------------------------- helpers
@@ -108,39 +157,38 @@ export class StackAgent implements SecurityAgent {
     }
   }
 
-  private async readPackageJson(repoPath: string): Promise<Record<string, unknown> | null> {
-    try {
-      const raw = await readFile(join(repoPath, 'package.json'), 'utf-8')
-      return JSON.parse(raw) as Record<string, unknown>
-    } catch {
-      return null
-    }
-  }
-
-  /** Deps + devDeps achatadas em um único conjunto de nomes. */
-  private allDeps(pkg: Record<string, unknown> | null): Set<string> {
+  /** Dependências de todos os package.json do repo (em monorepo, o backend raramente é a raiz). */
+  private allDeps(sources: SourceFile[]): Set<string> {
     const names = new Set<string>()
-    if (!pkg) return names
-    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
-      const block = pkg[field]
-      if (block && typeof block === 'object') {
-        for (const name of Object.keys(block as Record<string, unknown>)) names.add(name)
+    for (const file of sources) {
+      if (!/(^|\/)package\.json$/.test(file.relPath)) continue
+      let pkg: Record<string, unknown> | null
+      try {
+        pkg = JSON.parse(file.content) as Record<string, unknown> | null
+      } catch {
+        continue
+      }
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+        const block = pkg?.[field]
+        if (block && typeof block === 'object') {
+          for (const name of Object.keys(block)) names.add(name)
+        }
       }
     }
     return names
   }
 
-  private detectNest(sources: SourceFile[], pkg: Record<string, unknown> | null): boolean {
-    const hasMain = sources.some(s => /(^|\/)main\.ts$/.test(s.relPath))
-    if (hasMain) return true
-    for (const dep of this.allDeps(pkg)) {
-      if (dep.startsWith('@nestjs/')) return true
-    }
-    return false
+  // `main.ts` sozinho não prova nada: Vue, Angular e Vite usam o mesmo nome.
+  private detectNest(sources: SourceFile[], deps: Set<string>): boolean {
+    return Array.from(deps).some(d => d.startsWith('@nestjs/')) ||
+      sources.some(s => JS_FILE.test(s.relPath) && NEST_IMPORT.test(s.content))
   }
 
+  /** main.ts do NestJS; sem sinal de Nest em nenhum deles, devolve todos. */
   private mainTsFiles(sources: SourceFile[]): SourceFile[] {
-    return sources.filter(s => /(^|\/)main\.ts$/.test(s.relPath))
+    const mains = sources.filter(s => /(^|\/)main\.ts$/.test(s.relPath))
+    const nest = mains.filter(s => NEST_IMPORT.test(s.content) || /\bNestFactory\b/.test(s.content))
+    return nest.length > 0 ? nest : mains
   }
 
   /** Nº da linha (1-based) onde `index` (offset em chars) cai no conteúdo. */
@@ -182,7 +230,8 @@ export class StackAgent implements SecurityAgent {
     })
   }
 
-  // 2) SQL raw com concatenação ($queryRawUnsafe/$executeRawUnsafe sempre; $queryRaw(/$executeRaw( com + ou template como arg normal).
+  // 2) SQL raw: $queryRawUnsafe/$executeRawUnsafe, salvo com SQL em texto literal (valores nos placeholders $1);
+  //    $queryRaw(/$executeRaw( com + ou template como arg normal.
   private checkRawSql(sources: SourceFile[], out: FindingInput[]): void {
     // O genérico (`$queryRawUnsafe<User[]>(`) é a forma comum em TypeScript.
     const unsafe = /\$(?:query|execute)RawUnsafe\s*(?:<[^()]{0,500}?>\s*)?\(/g
@@ -191,10 +240,17 @@ export class StackAgent implements SecurityAgent {
 
     for (const file of sources) {
       let m: RegExpExecArray | null
+      let masked: string | undefined
 
       while ((m = unsafe.exec(file.content)) !== null) {
+        masked ??= maskCode(file.content)
+        const open = m.index + m[0].length - 1
+        const sql = firstArgument(file.content, masked, open)
+        if (sql !== null && isPlainStringLiteral(sql)) continue
         const line = this.lineAt(file.content, m.index)
-        out.push(this.rawSqlFinding(file, line, m[0].replace(/\s*\($/, ''), 'API unsafe ($queryRawUnsafe/$executeRawUnsafe)'))
+        const close = closingIndex(masked, open)
+        const call = close < 0 ? file.lines[line - 1] : file.content.slice(m.index, close + 1)
+        out.push(this.rawSqlFinding(file, line, m[0].replace(/\s*\($/, ''), 'API unsafe ($queryRawUnsafe/$executeRawUnsafe)', call))
       }
 
       while ((m = rawCall.exec(file.content)) !== null) {
@@ -209,15 +265,17 @@ export class StackAgent implements SecurityAgent {
             line,
             file.lines[line - 1]?.trim() ?? m[0],
             hasConcat ? 'concatenação de string (+)' : 'template literal interpolado passado como argumento',
+            m[0],
           ),
         )
       }
     }
   }
 
-  private rawSqlFinding(file: SourceFile, line: number, snippet: string, how: string): FindingInput {
+  private rawSqlFinding(file: SourceFile, line: number, snippet: string, how: string, call: string): FindingInput {
     return {
-      rule: `raw-sql-concat:${file.relPath}:${line}`,
+      rule: 'raw-sql-concat',
+      snippet: call,
       location: file.relPath,
       at: { file: file.relPath, line },
       references: ['https://cwe.mitre.org/data/definitions/89.html', 'A03:2021 - Injection'],
@@ -229,7 +287,8 @@ export class StackAgent implements SecurityAgent {
       evidence: `${file.relPath}:${line} — ${snippet.slice(0, 200)}`,
       recommendation:
         'Use o tagged template `prisma.$queryRaw`SELECT ... WHERE id = ${id}`` (parametrizado) ' +
-        'ou `Prisma.sql`/`$queryRawUnsafe` apenas com `Prisma.sql` e placeholders. Nunca concatene input do usuário.',
+        'ou `$queryRawUnsafe` com o SQL em texto literal e os valores como argumentos dos placeholders (`$1`, `$2`). ' +
+        'Nunca concatene input do usuário.',
       proposedFix: {
         description:
           'Converta para tagged template parametrizado: troque `prisma.$queryRawUnsafe("... " + id)` por ' +
@@ -302,11 +361,10 @@ export class StackAgent implements SecurityAgent {
   private checkRateLimiting(
     sources: SourceFile[],
     isNest: boolean,
-    pkg: Record<string, unknown> | null,
+    deps: Set<string>,
     out: FindingInput[],
   ): void {
     if (!isNest) return
-    const deps = this.allDeps(pkg)
     const hasDep = deps.has('@nestjs/throttler')
     const usesModule = sources.some(s => /ThrottlerModule/.test(s.content))
     if (hasDep || usesModule) return
@@ -381,7 +439,8 @@ export class StackAgent implements SecurityAgent {
         // Só sinaliza quando há where SEM chave de tenant, ou nenhuma menção a tenant na vizinhança.
         if (hasTenant) continue
         out.push({
-          rule: `tenant-isolation-review:${file.relPath}:${line}`,
+          rule: 'tenant-isolation-review',
+          snippet: file.lines[line - 1],
           location: file.relPath,
           at: { file: file.relPath, line },
           references: ['https://cwe.mitre.org/data/definitions/639.html', 'A01:2021 - Broken Access Control'],
@@ -410,13 +469,21 @@ export class StackAgent implements SecurityAgent {
 
   // 6a) Segredos NEXT_PUBLIC_ em .env*/next.config.* cujo NOME parece segredo.
   private checkNextPublicSecrets(sources: SourceFile[], out: FindingInput[]): void {
-    const secretName = /KEY|SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL/i
+    const secretName = /KEY|SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL|SERVICE_?ROLE/i
     // PÚBLICO POR DESIGN — não é vazamento: chave "publishable" (Stripe) e chaves nomeadas
     // "PUBLIC_KEY" (VAPID/RSA pública) são FEITAS para o cliente. Sem essa isenção, todo
     // `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` virava `high` falso (FP medido no zap-api).
     const publicByDesignName = /PUBLISHABLE|PUBLIC_?KEY/i
     // Valor com prefixo de chave publicável (pk_live/pk_test) = público por definição.
     const publishableValue = /=\s*["']?pk_(?:live|test)_/i
+    // Chaves por projeto que o provedor manda colocar no navegador (o controle é RLS, domínio ou cota).
+    const publicProviderKey = new RegExp(
+      '(?:^|_)(?:SUPABASE_ANON_KEY|(?:RE|H)?CAPTCHA_(?:\\w+_)?SITE_?KEY|TURNSTILE_(?:\\w+_)?SITE_?KEY|GOOGLE_MAPS?(?:_\\w+)?|' +
+      'FIREBASE_(?:WEB_)?API_?KEY|POSTHOG_(?:PROJECT_)?(?:API_)?(?:KEY|TOKEN)|MAPBOX_(?:GL_)?(?:ACCESS_|API_)?(?:TOKEN|KEY)|' +
+      'WALLET_?CONNECT_(?:PROJECT_)?(?:ID|KEY))(?:_(?:DEV|DEVELOPMENT|TEST|STAGING|PROD|PRODUCTION))?$', 'i')
+    // Vence as isenções: nome de segredo, ou valor com prefixo de chave secreta (Stripe/Mapbox/PostHog/Supabase).
+    const neverPublic = /SECRET|PRIVATE|PASSWORD|CREDENTIAL|SERVICE_?ROLE/i
+    const secretValue = /^[A-Z0-9_]+\s*[=:]\s*["']?(?:sk[._]|rk_|phx_|sb_secret_)/
     // captura NEXT_PUBLIC_<NAME> em atribuições (env ou next.config)
     const re = /\bNEXT_PUBLIC_([A-Z0-9_]+)\b/g
 
@@ -429,8 +496,9 @@ export class StackAgent implements SecurityAgent {
         const varName = `NEXT_PUBLIC_${suffix}`
         if (seen.has(varName)) continue
         if (!secretName.test(varName)) continue
-        // Chave pública por design (nome PUBLISHABLE/PUBLIC_KEY ou valor pk_live/pk_test) → não é segredo.
-        if (publicByDesignName.test(varName) || publishableValue.test(file.content.slice(m.index, m.index + 160))) continue
+        const assignment = file.content.slice(m.index, m.index + 160).split('\n')[0]
+        const isPublic = publicByDesignName.test(varName) || publicProviderKey.test(suffix) || publishableValue.test(assignment)
+        if (isPublic && !neverPublic.test(varName) && !secretValue.test(assignment)) continue
         seen.add(varName)
         const line = this.lineAt(file.content, m.index)
         out.push({
@@ -463,21 +531,28 @@ export class StackAgent implements SecurityAgent {
 
   // 6b) CORS wildcard: origin: '*' / origin: true, ou Access-Control-Allow-Origin: '*'.
   private checkCorsWildcard(sources: SourceFile[], out: FindingInput[]): void {
+    // `origin:` só vale dentro de configuração de CORS; o cabeçalho é inequívoco.
+    const originOption = /origin\s*:\s*(?:['"`]\*['"`]|true\b)/g
     const patterns: RegExp[] = [
-      /origin\s*:\s*['"`]\*['"`]/g,
-      /origin\s*:\s*true\b/g,
+      originOption,
       /['"`]Access-Control-Allow-Origin['"`]\s*[,:]\s*['"`]\*['"`]/g,
     ]
 
     for (const file of sources) {
       if (file.isEnvLike) continue
+      let masked: string | undefined
       for (const re of patterns) {
         re.lastIndex = 0
         let m: RegExpExecArray | null
         while ((m = re.exec(file.content)) !== null) {
+          if (re === originOption) {
+            masked ??= maskCode(file.content)
+            if (!isInsideCorsConfig(file.relPath, file.content, masked, m.index)) continue
+          }
           const line = this.lineAt(file.content, m.index)
           out.push({
-            rule: `cors-wildcard:${file.relPath}:${line}`,
+            rule: 'cors-wildcard',
+            snippet: file.lines[line - 1],
             location: file.relPath,
             at: { file: file.relPath, line },
             references: ['https://cwe.mitre.org/data/definitions/942.html', 'A05:2021 - Security Misconfiguration'],
@@ -524,7 +599,8 @@ export class StackAgent implements SecurityAgent {
           const key = m[0]
           const line = this.lineAt(file.content, m.index)
           out.push({
-            rule: `hardcoded-key:${file.relPath}:${line}`,
+            rule: 'hardcoded-key',
+            snippet: file.lines[line - 1],
             location: file.relPath,
             at: { file: file.relPath, line },
             references: ['https://cwe.mitre.org/data/definitions/798.html', 'A07:2021 - Identification and Authentication Failures'],
@@ -555,13 +631,14 @@ export class StackAgent implements SecurityAgent {
 
   // ---------------------------------------------------------------- walk
 
-  private async collectFiles(repoPath: string): Promise<SourceFile[]> {
+  private async collectFiles(repoPath: string): Promise<{ files: SourceFile[]; otherLanguages: Map<string, number> }> {
     const files: SourceFile[] = []
-    await this.walkDir(repoPath, repoPath, files)
-    return files
+    const otherLanguages = new Map<string, number>()
+    await this.walkDir(repoPath, repoPath, files, otherLanguages)
+    return { files, otherLanguages }
   }
 
-  private async walkDir(dir: string, baseDir: string, files: SourceFile[]): Promise<void> {
+  private async walkDir(dir: string, baseDir: string, files: SourceFile[], other: Map<string, number>): Promise<void> {
     let entries: string[]
     try {
       entries = await readdir(dir)
@@ -576,12 +653,14 @@ export class StackAgent implements SecurityAgent {
       try {
         const info = await stat(fullPath)
         if (info.isDirectory()) {
-          await this.walkDir(fullPath, baseDir, files)
+          await this.walkDir(fullPath, baseDir, files, other)
           continue
         }
+        const relPath = relative(baseDir, fullPath).replace(/\\/g, '/')
+        const language = OTHER_LANGUAGES[entry.slice(entry.lastIndexOf('.') + 1).toLowerCase()]
+        if (language && !VENDORED.test(relPath)) other.set(language, (other.get(language) ?? 0) + 1)
         if (!this.isReadableFile(fullPath, entry)) continue
         const content = await readFile(fullPath, 'utf-8')
-        const relPath = relative(baseDir, fullPath).replace(/\\/g, '/')
         const name = basename(entry)
         files.push({
           relPath,

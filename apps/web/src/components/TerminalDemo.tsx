@@ -1,8 +1,7 @@
 /**
  * Demo animada (SVG inline, self-contained → passa no CSP; sem JS).
- * Conteúdo = OUTPUT REAL de `npx fractascan verify https://fracta.pro` (capturado
- * em 06/07/2026). Honestidade: só o efeito de revelação é cosmético; as linhas são
- * exatamente o que o comando imprime. Respeita `prefers-reduced-motion`.
+ * EXEMPLO baseado em `npx fractascan verify https://fracta.pro` de 06/07/2026. O site e o
+ * comando mudaram desde então: não apresente como a saída atual. Respeita `prefers-reduced-motion`.
  */
 const CSS = `
 .td-l{opacity:0}
@@ -24,7 +23,7 @@ export function TerminalDemo() {
     <svg
       viewBox="0 0 720 236"
       role="img"
-      aria-label="Terminal: npx fractascan verify https://fracta.pro — nenhum tracker disparou antes do consentimento"
+      aria-label="Exemplo de terminal: npx fractascan verify https://fracta.pro — nenhum tracker disparou antes do consentimento"
       className="w-full max-w-2xl"
       xmlns="http://www.w3.org/2000/svg"
     >
@@ -36,7 +35,7 @@ export function TerminalDemo() {
       <circle cx="66" cy="24" r="5" fill="#2b3340" />
       <text x="360" y="28" textAnchor="middle" fontFamily="ui-monospace, Menlo, monospace" fontSize="12" fill="#5b6472">fracta — terminal</text>
       <line x1="1" y1="44" x2="719" y2="44" stroke="#1e2531" />
-      {/* linhas (output real) */}
+      {/* linhas */}
       <g fontFamily="ui-monospace, 'SFMono-Regular', Menlo, monospace" fontSize="14">
         <text className="td-l td-1" x="24" y="82" fill="#d1d5db">
           <tspan fill="#5eead4">$</tspan> npx fractascan verify https://fracta.pro

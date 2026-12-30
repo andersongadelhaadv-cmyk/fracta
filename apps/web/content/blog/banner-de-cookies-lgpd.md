@@ -1,5 +1,6 @@
 ---
 title: "Banner de cookies que cumpre a LGPD (e por que o seu provavelmente não cumpre)"
+seoTitle: "Banner de cookies que cumpre a LGPD: como corrigir"
 description: "Por que a maioria dos banner de cookies não cumpre a LGPD: consentimento livre, bloqueio prévio, revogação e um checklist prático para corrigir."
 slug: "banner-de-cookies-lgpd"
 date: "2026-06-30"

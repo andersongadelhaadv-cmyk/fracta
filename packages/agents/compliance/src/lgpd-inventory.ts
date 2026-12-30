@@ -5,13 +5,17 @@
  * rotulado — não substitui adequação jurídica, mas automatiza os 80% investigativos.
  */
 
-export type DataCategory = 'sensivel' | 'pessoal' | 'comum'
+export type DataCategory = 'sensivel' | 'altoRisco' | 'pessoal' | 'comum'
 
-// Dado sensível/alto risco no contexto (Art. 5º, II + domínio jurídico/previdenciário BR).
-// `hash`/`digital` isolados dariam falso-positivo (phash, digitalUrl); senha coberta por `password`,
-// biometria por `biometr`. Mantém a intenção sem o ruído.
+// Dado SENSÍVEL: só o rol do Art. 5º, II. `digital` isolado daria falso-positivo (digitalUrl);
+// a biometria fica coberta por `biometr`.
 const SENSITIVE_FIELD =
-  /(cpf|cnpj|cnis|\brg\b|senha|password|passwd|secret|processo|prontuario|prontuário|\bnis\b|\bpis\b|cart[aã]o|benef[ií]cio|sa[uú]de|health|biometr|genetic|gen[eé]tico|racial|etnia|religi|orienta[cç][aã]o|sexual|criminal|diagn[oó]stico)/i
+  /(prontuario|prontuário|sa[uú]de|health|biometr|genetic|gen[eé]tico|racial|etnia|religi|orienta[cç][aã]o|sexual|diagn[oó]stico)/i
+
+// Alto risco (classificação do Fracta): fora do rol da lei, mas com dano alto se vazar.
+// CNPJ fica de fora: identifica empresa, não pessoa natural.
+const HIGH_RISK_FIELD =
+  /(cpf|cnis|\brg\b|senha|password|passwd|secret|processo|\bnis\b|\bpis\b|cart[aã]o|benef[ií]cio|criminal)/i
 
 // Dado pessoal comum.
 const PERSONAL_FIELD =
@@ -19,6 +23,7 @@ const PERSONAL_FIELD =
 
 export function classifyField(fieldName: string): DataCategory {
   if (SENSITIVE_FIELD.test(fieldName)) return 'sensivel'
+  if (HIGH_RISK_FIELD.test(fieldName)) return 'altoRisco'
   if (PERSONAL_FIELD.test(fieldName)) return 'pessoal'
   return 'comum'
 }
@@ -51,6 +56,7 @@ export function parsePrismaModels(schema: string): PrismaModel[] {
 export interface InventoryEntry {
   model: string
   sensivel: string[]
+  altoRisco: string[]
   pessoal: string[]
 }
 
@@ -59,13 +65,15 @@ export function buildInventory(models: PrismaModel[]): InventoryEntry[] {
   const out: InventoryEntry[] = []
   for (const m of models) {
     const sensivel: string[] = []
+    const altoRisco: string[] = []
     const pessoal: string[] = []
     for (const f of m.fields) {
       const c = classifyField(f)
       if (c === 'sensivel') sensivel.push(f)
+      else if (c === 'altoRisco') altoRisco.push(f)
       else if (c === 'pessoal') pessoal.push(f)
     }
-    if (sensivel.length || pessoal.length) out.push({ model: m.model, sensivel, pessoal })
+    if (sensivel.length || altoRisco.length || pessoal.length) out.push({ model: m.model, sensivel, altoRisco, pessoal })
   }
   return out
 }

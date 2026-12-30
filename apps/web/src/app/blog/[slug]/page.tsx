@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!post) return { title: 'Artigo não encontrado' }
   const url = `${SITE}/blog/${post.slug}`
   return {
-    title: post.title,
+    title: post.seoTitle ?? post.title,
     description: post.description,
     keywords: post.tags,
     alternates: { canonical: url, types: { 'application/rss+xml': `${SITE}/rss.xml` } },

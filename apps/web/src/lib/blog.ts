@@ -19,6 +19,8 @@ const BLOG_DIR = join(process.cwd(), 'content', 'blog')
 export interface PostMeta {
   slug: string
   title: string
+  /** Versão curta, só para o <title>: o buscador corta o que passa de ~65 caracteres. */
+  seoTitle?: string
   description: string
   date: string
   updated?: string
@@ -58,6 +60,7 @@ function parse(file: string): { meta: PostMeta; body: string } {
     meta: {
       slug,
       title: String(data.title ?? slug),
+      seoTitle: data.seoTitle ? String(data.seoTitle) : undefined,
       description: String(data.description ?? ''),
       date: String(data.date ?? '2026-06-30'),
       updated: data.updated ? String(data.updated) : undefined,

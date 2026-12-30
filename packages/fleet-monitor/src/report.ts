@@ -10,7 +10,7 @@ function gradeCell(r: DomainResult): string {
 }
 
 /** Relatório markdown do estado da frota + regressões. PURO, testável. */
-export function buildReport(results: DomainResult[], regressions: Regression[], when: string): string {
+export function buildReport(results: DomainResult[], regressions: Regression[], when: string, notices: string[] = []): string {
   const lines: string[] = []
   lines.push('# Monitor da frota — segurança passiva')
   lines.push('')
@@ -28,6 +28,10 @@ export function buildReport(results: DomainResult[], regressions: Regression[], 
   } else {
     lines.push('## ✅ Sem regressões')
     lines.push('')
+  }
+
+  if (notices.length) {
+    lines.push('## Avisos', '', ...notices.map((n) => `- ${n}`), '')
   }
 
   lines.push('## Estado atual')

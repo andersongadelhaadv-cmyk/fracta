@@ -89,7 +89,7 @@ export class DependenciesAgent implements SecurityAgent {
     try {
       result = tool === 'pnpm'
         ? await this.runPnpmAudit(repoPath)
-        : await this.runner('npm', ['audit', '--json'], { cwd: repoPath, timeoutMs: this.timeoutMs })
+        : await this.runNpmAudit(repoPath)
     } catch (err) {
       const e = err as NodeJS.ErrnoException
       if (e.code === 'ENOENT') {
@@ -126,15 +126,30 @@ export class DependenciesAgent implements SecurityAgent {
   }
 
   /**
-   * Audita uma CÓPIA do lockfile em pasta temporária: dentro do repositório, o pnpm
-   * executaria o `.pnpmfile.cjs` do alvo, que é código não confiável.
+   * Audita uma CÓPIA em pasta temporária, nunca dentro do repositório: ele é código não
+   * confiável, e lá o pnpm executaria o `.pnpmfile.cjs` e o npm obedeceria ao `.npmrc`, que
+   * pode mandar variáveis de ambiente (`${TOKEN}`) para o servidor que o repositório escolher.
    */
   private async runPnpmAudit(repoPath: string): Promise<CommandResult> {
-    const dir = await mkdtemp(join(tmpdir(), 'fracta-pnpm-audit-'))
-    try {
-      await copyFile(join(repoPath, 'pnpm-lock.yaml'), join(dir, 'pnpm-lock.yaml'))
+    return this.inTempCopy(repoPath, ['pnpm-lock.yaml'], async (dir) => {
       await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'fracta-audit', version: '0.0.0', private: true }))
-      return await this.runner('pnpm', ['audit', '--json'], { cwd: dir, timeoutMs: this.timeoutMs })
+      return this.runner('pnpm', ['audit', '--json'], { cwd: dir, timeoutMs: this.timeoutMs })
+    })
+  }
+
+  private async runNpmAudit(repoPath: string): Promise<CommandResult> {
+    return this.inTempCopy(repoPath, ['package.json', 'package-lock.json', 'npm-shrinkwrap.json'], (dir) =>
+      this.runner('npm', ['audit', '--json'], { cwd: dir, timeoutMs: this.timeoutMs }))
+  }
+
+  private async inTempCopy(repoPath: string, files: string[], run: (dir: string) => Promise<CommandResult>): Promise<CommandResult> {
+    const dir = await mkdtemp(join(tmpdir(), 'fracta-audit-'))
+    try {
+      for (const file of files) {
+        // Arquivo ausente: a própria ferramenta acusa a falta do lockfile.
+        await copyFile(join(repoPath, file), join(dir, file)).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e })
+      }
+      return await run(dir)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

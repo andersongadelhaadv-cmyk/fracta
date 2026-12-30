@@ -5,7 +5,7 @@ describe('findCookieIssues', () => {
   it('flags a cookie missing Secure/HttpOnly/SameSite', () => {
     const f = findCookieIssues(['sid=abc'], 'demo', 'run1')
     expect(f).toHaveLength(1)
-    expect(f[0].severity).toBe('low')
+    expect(f[0].severity).toBe('medium') // nome de sessão
     expect(f[0].title).toContain('sid')
   })
   it('passes a fully-flagged cookie', () => {

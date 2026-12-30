@@ -1,5 +1,5 @@
 import type { SecurityAgent, ScanScope, Finding, AgentCategory, Severity, Confidence } from '@fracta/core'
-import { SkippedCheck, stableFindingId, runCommand } from '@fracta/core'
+import { SkippedCheck, stableFindingId, createSnippetKeyer, runCommand } from '@fracta/core'
 
 /** Subconjunto do resultado do `semgrep --json` que consumimos. */
 export interface SemgrepRawResult {
@@ -75,6 +75,7 @@ const CONF: Record<string, Confidence> = { HIGH: 'high', MEDIUM: 'medium', LOW: 
 /** Traduz resultados do semgrep em Findings do Fracta — pura/testável. */
 export function mapSemgrepFindings(input: { saas: string; runId: string; results: SemgrepRawResult[] }): Finding[] {
   const { saas, runId, results } = input
+  const keyOf = createSnippetKeyer()
   return results.map((r) => {
     const severity = SEV[String(r.extra.severity).toUpperCase()] ?? 'medium'
     // Confiança: do metadata do semgrep; default `medium` (semgrep pode gerar FP → não afirma `high` à toa).
@@ -84,7 +85,7 @@ export function mapSemgrepFindings(input: { saas: string; runId: string; results
     const refs = [...cwe, ...owasp, ...(r.extra.metadata?.references ?? [])]
     const shortRule = r.check_id.split('.').slice(-2).join('.') || r.check_id
     return {
-      id: stableFindingId({ saas, camada: 'code', rule: `semgrep:${r.check_id}`, location: `${r.path}:${r.start.line}` }),
+      id: stableFindingId({ saas, camada: 'code', rule: keyOf(`semgrep:${r.check_id}`, r.path, r.extra.lines ?? ''), location: r.path }),
       runId,
       agent: 'SEMGREP Agent',
       category: 'code' as AgentCategory,

@@ -11,6 +11,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 8
+    # Versão adulterada costuma ser descoberta em dias: espera antes de propor (e auto-mergear).
+    # Correção de vulnerabilidade conhecida não passa por esta espera.
+    cooldown:
+      default-days: 7
     groups:
       # `update-types` limita o GRUPO a minor+patch DE PROPÓSITO. Sem isso, um major
       # entra AGRUPADO — e num PR agrupado o `fetch-metadata` reporta `update-type` vazio,
@@ -52,3 +56,5 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7

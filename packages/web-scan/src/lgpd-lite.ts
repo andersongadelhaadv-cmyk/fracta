@@ -1,6 +1,6 @@
 import type { Finding } from '@fracta/core'
 import { stableFindingId } from '@fracta/core'
-import { elements, stripTags } from './html-text.js'
+import { elements, stripHtml, stripTags } from './html-text.js'
 
 const PRIVACY_HINT = /privacidade|privacy|pol[ií]tica de privacidade/i
 
@@ -24,7 +24,7 @@ const TRACKERS: Array<{ name: string; re: RegExp }> = [
 ]
 
 /** Nomes de cookies de rastreamento conhecidos (não-essenciais). */
-const TRACKING_COOKIE = /^(_ga|_gid|_gat|_gcl|_fbp|_fbc|_hj|_clck|_clsk|_tt_|_uet|IDE|MUID|personalization_id)/i
+export const TRACKING_COOKIE = /^(_ga|_gid|_gat|_gcl|_fbp|_fbc|_hj|_clck|_clsk|_tt_|_uet|IDE|MUID|personalization_id)/i
 
 /** Atributo `href` de uma âncora (não casa `data-href`). Com teto: ele vai para a evidência do relatório. */
 const HREF_RE = /(?<![\w-])href=["']([^"']{1,2048})["']/i
@@ -89,7 +89,7 @@ function lgpdFinding(
  *    verificar consentimento, então informamos sem penalizar (honestidade — penalizar
  *    todo site com Google Analytics seria desonesto). Avisa se há/não banner de consentimento.
  * 3) Cookie de rastreamento setado no 1º acesso (via Set-Cookie, server-side) → low:
- *    observação concreta de cookie não-essencial antes de qualquer consentimento (Art. 8º).
+ *    observação concreta de cookie não-essencial antes de qualquer interação.
  * 4) Se a Política de Privacidade foi lida (`policy`), análise DETERMINÍSTICA do texto
  *    (palavras-chave, zero LLM): quais disclosures do Art. 9º/18/33/41 ela menciona ou não.
  * Cada finding é rotulado beta e pode ser falso-positivo.
@@ -118,9 +118,22 @@ export function checkLgpdLite(
   const out: Finding[] = []
   const h = html || ''
 
+  // Casca de SPA: sem executar JavaScript, quase nada do conteúdo real está aqui. Script de
+  // rastreador não conta: ele não monta a página.
+  const emptyShell = stripHtml(h).length < 200 &&
+    [...elements(h, 'script')].some((s) => !TRACKERS.some((t) => t.re.test(s.attrs + s.inner)))
+
   // 1) Link de política de privacidade. Com a página lida só em parte (acima do teto), a
-  //    ausência não prova nada: o link costuma ficar no rodapé.
-  if (!truncated && !PRIVACY_HINT.test(h)) {
+  //    ausência não prova nada: o link costuma ficar no rodapé. As duas variantes têm o mesmo
+  //    id: a página passar a vir pronta do servidor não é um problema novo.
+  if (!truncated && emptyShell && !PRIVACY_HINT.test(h)) {
+    out.push(lgpdFinding(
+      saas, runId, 'lgpd-no-privacy-link', 'info',
+      'Política de Privacidade não verificada: a página é montada por JavaScript (LGPD-lite, beta)',
+      'O HTML chega quase vazio e o conteúdo só aparece depois que o JavaScript roda. Esta análise não executa JavaScript, então não foi possível verificar se há link para a Política de Privacidade.',
+      'Confira no navegador se a Política de Privacidade está visível e com link na página inicial.',
+    ))
+  } else if (!truncated && !PRIVACY_HINT.test(h)) {
     out.push(lgpdFinding(
       saas, runId, 'lgpd-no-privacy-link', 'low',
       'Sem link visível de Política de Privacidade (LGPD-lite, beta)',
@@ -136,8 +149,8 @@ export function checkLgpdLite(
     out.push(lgpdFinding(
       saas, runId, 'lgpd-third-party-trackers', 'info',
       'Rastreadores de terceiros detectados (LGPD-lite, beta)',
-      `Detectei rastreadores: ${trackers.join(', ')}. Sob a LGPD, rastreamento exige base legal e cookies não-essenciais exigem consentimento PRÉVIO (Art. 7º/8º). ${hasConsent ? 'Detectei sinais de banner de consentimento (CMP) — confirme que ele bloqueia os trackers ANTES do aceite.' : truncated ? 'A página é grande demais e foi lida só em parte: não dá para dizer se há banner de consentimento.' : 'NÃO detectei banner/CMP de consentimento no HTML — se os trackers acima carregam sem gate, provavelmente disparam ANTES de qualquer consentimento (Art. 7º/8º). Rode a análise com browser p/ confirmar.'} Heurística beta (não executa JS); informativo, não penaliza a nota.`,
-      'Garanta um banner de consentimento que bloqueie cookies/trackers não-essenciais até o aceite, base legal documentada, e uma Política de Privacidade clara.',
+      `Detectei rastreadores: ${trackers.join(', ')}. A LGPD exige base legal para tratar esses dados (Art. 7º). O guia de cookies da ANPD indica o consentimento como a base mais adequada para publicidade e rastreamento, e admite legítimo interesse em alguns casos. ${hasConsent ? 'Detectei sinais de banner de consentimento (CMP) — confirme que ele bloqueia os trackers ANTES do aceite.' : truncated || emptyShell ? 'A página foi lida só em parte (grande demais ou montada por JavaScript): não dá para dizer se há banner de consentimento.' : 'NÃO detectei banner/CMP de consentimento no HTML — se a base legal for o consentimento, os trackers acima podem estar disparando antes dele. Rode a análise com browser p/ confirmar.'} Heurística beta (não executa JS); informativo, não penaliza a nota.`,
+      'Documente a base legal de cada rastreador e explique-os na Política de Privacidade. Quando a base for o consentimento, bloqueie-os até o aceite.',
       `trackers: ${trackers.join(', ')}`,
     ))
   }
@@ -150,8 +163,8 @@ export function checkLgpdLite(
     out.push(lgpdFinding(
       saas, runId, 'lgpd-tracking-cookie-precons', 'low',
       'Cookie de rastreamento no primeiro acesso (LGPD-lite, beta)',
-      `O(s) cookie(s) ${trackingCookies.join(', ')} — de rastreamento — foram definidos já no primeiro acesso, antes de qualquer interação ou consentimento. A LGPD exige consentimento PRÉVIO para cookies não-essenciais (Art. 8º).`,
-      'Só defina cookies não-essenciais após o consentimento explícito do usuário.',
+      `O(s) cookie(s) ${trackingCookies.join(', ')} — de rastreamento — foram definidos já no primeiro acesso, antes de qualquer interação. Se a base legal for o consentimento, ele deveria vir antes. O guia de cookies da ANPD admite legítimo interesse em alguns casos, como medição de audiência; avalie qual base se aplica.`,
+      'Documente a base legal desses cookies. Se for o consentimento, só os defina depois do aceite.',
       `Set-Cookie: ${trackingCookies.join(', ')}`,
     ))
   }

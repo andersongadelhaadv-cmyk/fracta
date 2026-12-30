@@ -1,13 +1,22 @@
 name: Deploy fracta.pro (web)
 
+# Quem chama:
+#   - a CI, depois de TODOS os checks verdes de um push no master (job `deploy` do ci.yml);
+#   - a agenda semanal: merge feito pelo GITHUB_TOKEN (auto-merge do Dependabot) não dispara
+#     workflow, e sem isto a atualização de segurança ficava meses fora do ar;
+#   - uma pessoa, na mão (publica sempre).
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'apps/web/**'
-      - 'packages/**'
-      - '.github/workflows/deploy-web.yml'
+  workflow_call:
+    secrets:
+      VPS_SSH_KEY: { required: true }
+      WEB_VPS_HOST: { required: true }
+      WEB_VPS_KNOWN_HOSTS: { required: false }
+  schedule:
+    - cron: '23 10 * * 3' # semanal qua 10:23 UTC, um dia depois dos PRs do Dependabot
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-web
@@ -17,7 +26,36 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/fracta-web
 
 jobs:
+  # Compara o commit que está NO AR com este: só documentação não gasta build nem reinicia o site.
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publicar: ${{ steps.d.outputs.publicar }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - id: d
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          publicar=true
+          no_ar=$(curl -sS -m 20 https://fracta.pro/api/health | jq -r '.commit // empty') || no_ar=''
+          if [ "$EVENTO" != "workflow_dispatch" ] && [[ "$no_ar" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$no_ar^{commit}"; then
+            # CI antiga que terminou depois, ou reexecutada: publicar voltaria o site no tempo.
+            if git merge-base --is-ancestor HEAD "$no_ar"; then
+              publicar=false
+            elif git diff --quiet "$no_ar" HEAD -- apps/web packages package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/deploy-web.yml; then
+              publicar=false
+            fi
+          fi
+          echo "no ar: ${no_ar:-desconhecido} · publicar: $publicar"
+          echo "publicar=$publicar" >> "$GITHUB_OUTPUT"
+
   build-push:
+    needs: decide
+    if: needs.decide.outputs.publicar == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -42,6 +80,7 @@ jobs:
           context: .
           file: apps/web/Dockerfile
           push: true
+          build-args: FRACTA_COMMIT=${{ github.sha }}
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
@@ -57,10 +96,18 @@ jobs:
       packages: read
     steps:
       - name: Configure SSH
+        env:
+          KNOWN_HOSTS: ${{ secrets.WEB_VPS_KNOWN_HOSTS }}
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          # Identidade fixa do servidor: sem ela, aceita-se a chave que a rede devolver na hora.
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+            exit 0
+          fi
+          echo "::warning::WEB_VPS_KNOWN_HOSTS não configurado: a identidade da VPS NÃO foi conferida."
           # ssh-keyscan flaka de forma transitória — tenta algumas vezes
           for i in 1 2 3 4 5; do
             ssh-keyscan -H ${{ secrets.WEB_VPS_HOST }} >> ~/.ssh/known_hosts && break
@@ -76,21 +123,39 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_ed25519 root@${{ secrets.WEB_VPS_HOST }} bash -s <<'EOF'
           set -e
+          cd /opt/apps/fracta-web
+          saudavel() {
+            for i in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:3850/api/health >/dev/null 2>&1; then return 0; fi
+              sleep 3
+            done
+            return 1
+          }
+          # Imagem em uso agora: é para ela que se volta se a nova não subir.
+          anterior=''
+          atual=$(docker compose ps -q web </dev/null)
+          if [ -n "$atual" ]; then anterior=$(docker inspect --format '{{.Image}}' "$atual"); fi
+
           DC=$(mktemp -d)
           echo "${{ secrets.GITHUB_TOKEN }}" | docker --config "$DC" login ghcr.io -u "${{ github.actor }}" --password-stdin
-          cd /opt/apps/fracta-web
-          docker --config "$DC" compose pull
+          docker --config "$DC" compose pull </dev/null
           rm -rf "$DC"
-          docker compose up -d
-          ok=0
-          for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:3850/api/health >/dev/null 2>&1; then ok=1; break; fi
-            sleep 3
-          done
-          if [ "$ok" != "1" ]; then
-            echo "::error::healthcheck do fracta-web falhou (store indisponível ou app não subiu)"
-            docker compose logs --tail 60
-            exit 1
+          subiu=1
+          docker compose up -d </dev/null || subiu=0
+          if [ "$subiu" = 1 ] && saudavel; then
+            echo "fracta-web OK em 127.0.0.1:3850/api/health"
+            exit 0
           fi
-          echo "fracta-web OK em 127.0.0.1:3850/api/health"
+
+          echo "::error::a versão nova não passou no healthcheck (store indisponível ou app não subiu)"
+          docker compose logs --tail 60 </dev/null
+          if [ -z "$anterior" ]; then echo "::error::não há versão anterior para voltar"; exit 1; fi
+          docker tag "$anterior" "${{ env.IMAGE }}:latest"
+          docker compose up -d </dev/null
+          if saudavel; then
+            echo "::warning::site de volta na versão anterior; a nova NÃO está no ar"
+          else
+            echo "::error::a versão anterior também não respondeu: o site está FORA DO AR"
+          fi
+          exit 1
           EOF

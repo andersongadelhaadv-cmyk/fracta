@@ -29,7 +29,10 @@ export const CMP_SELECTORS: Array<{ selector: string; vendor: string }> = [
 ]
 
 /** Detecção determinística de CMP a partir da sonda de runtime. Sem heurística fraca. */
-export function detectCmp(probe: CmpProbe): CmpDetection {
+export function detectCmp(raw: CmpProbe): CmpDetection {
+  // A sonda roda dentro da página, que pode devolver qualquer coisa no lugar das listas.
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+  const probe = { globals: list(raw?.globals), selectorsMatched: list(raw?.selectorsMatched) }
   for (const g of CMP_GLOBALS) {
     if (probe.globals.includes(g.key)) return { detected: true, vendor: g.vendor }
   }

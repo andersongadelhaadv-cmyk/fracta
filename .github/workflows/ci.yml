@@ -10,7 +10,25 @@ permissions:
   contents: read
   pull-requests: read # o gitleaks lista os commits do PR
 
+# Envio novo no mesmo PR cancela a rodada anterior, que já não vale. No master, nunca.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Publica só depois de TODOS os checks verdes. O deploy-web decide se há o que publicar.
+  deploy:
+    needs: [build-and-test, secrets-scan, dogfood-self, deps-audit, node20-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/deploy-web.yml
+    secrets:
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      WEB_VPS_HOST: ${{ secrets.WEB_VPS_HOST }}
+      WEB_VPS_KNOWN_HOSTS: ${{ secrets.WEB_VPS_KNOWN_HOSTS }}
+
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 20

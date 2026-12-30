@@ -5,8 +5,8 @@ const rules = (policy: string) => analyzeCsp(policy).map(i => i.rule)
 const sevOf = (policy: string, rule: string) => analyzeCsp(policy).find(i => i.rule === rule)?.severity
 
 describe('analyzeCsp', () => {
-  it("'unsafe-inline' em script-src → high", () => {
-    expect(sevOf("default-src 'self'; script-src 'self' 'unsafe-inline'", 'csp-unsafe-inline-script')).toBe('high')
+  it("'unsafe-inline' em script-src → medium", () => {
+    expect(sevOf("default-src 'self'; script-src 'self' 'unsafe-inline'", 'csp-unsafe-inline-script')).toBe('medium')
   })
   it("nonce em script-src neutraliza o unsafe-inline (não flagra)", () => {
     expect(rules("script-src 'self' 'unsafe-inline' 'nonce-abc'")).not.toContain('csp-unsafe-inline-script')
