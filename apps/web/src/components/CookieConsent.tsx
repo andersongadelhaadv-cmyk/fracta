@@ -90,11 +90,11 @@ export function CookieConsent() {
       role="dialog"
       aria-live="polite"
       aria-label="Preferências de cookies"
-      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-2xl rounded-lg border border-border bg-surface p-4 shadow-lg sm:inset-x-5"
+      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-2xl rounded-lg border border-border bg-surface p-3 shadow-lg sm:inset-x-5 sm:p-4"
     >
-      <p className="text-sm leading-relaxed text-muted">
-        Usamos o <span className="text-text">Google Analytics</span> só se você permitir, para contar visitas e
-        entender quais páginas ajudam. Nada é enviado ao Google antes da sua escolha.{' '}
+      <p className="text-xs leading-relaxed text-muted sm:text-sm">
+        Usamos o <span className="text-text">Google Analytics</span> só se você permitir, para contar visitas.
+        Nada é enviado ao Google antes da sua escolha.{' '}
         <Link href="/privacidade" className="text-accent hover:underline">Política de Privacidade</Link>
       </p>
 
@@ -110,7 +110,7 @@ export function CookieConsent() {
         </label>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="mt-2 flex flex-wrap items-center gap-3 sm:mt-3">
         <button type="button" className={BTN} onClick={() => decide(false)}>Recusar</button>
         <button type="button" className={BTN} onClick={() => decide(true)}>Aceitar</button>
         {custom ? (

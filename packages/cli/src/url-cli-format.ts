@@ -1,23 +1,10 @@
 import type { Finding, Severity } from '@fracta/core'
 import type { PassiveScanResult } from '@fracta/web-scan'
+import { block, clean } from './terminal.js'
 
 const LABEL: Record<Severity, string> = { critical: 'CRÍTICO', high: 'ALTO', medium: 'MÉDIO', low: 'BAIXO', info: 'INFO' }
 const ORDER = Object.keys(LABEL) as Severity[]
 const COLOR: Record<Severity, number> = { critical: 31, high: 31, medium: 33, low: 36, info: 90 }
-
-// Cookie, header e título vêm do site analisado: sem isto, um \x1b reescreve o terminal de quem roda.
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/g
-const clean = (s: string, max = 200) => {
-  const line = s.replace(CONTROL, ' ').trim()
-  return line.length > max ? `${line.slice(0, max)}…` : line
-}
-
-/** Correção pode ser um trecho de código: mantém as linhas, limpas e recuadas. */
-const block = (s: string) => {
-  const lines = s.trim().split(/\r?\n/).map((l) => /^\s*/.exec(l)![0].replace(CONTROL, '') + clean(l, 400))
-  return lines.map((l, i) => `         ${i === 0 ? '→' : ' '} ${l}`.trimEnd()).join('\n')
-}
 
 const bySeverity = (findings: Finding[]) => [...findings].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity))
 

@@ -3,7 +3,7 @@ import type { Agent } from 'undici'
 import type { Finding, ScanScope } from '@fracta/core'
 import { HeadersAgent } from '@fracta/agent-headers'
 import { DnsAgent } from '@fracta/agent-dns'
-import { validateScanUrl } from './ssrf-guard.js'
+import { validateScanUrl, type AddressResolver } from './ssrf-guard.js'
 import { PageClient, createSafeDispatcher } from './safe-fetch.js'
 import { findCookieIssues } from './cookie-check.js'
 import { checkLgpdLite, findPrivacyHref } from './lgpd-lite.js'
@@ -27,7 +27,7 @@ const DNS_DEADLINE_MS = 10_000
  * alvo inacessível → veredito `inconclusive` com nota `null` (NUNCA 'F' nem verde falso).
  */
 export class PassiveScanner {
-  constructor(private readonly opts: { allowPrivateForTest?: boolean } = {}) {
+  constructor(private readonly opts: { allowPrivateForTest?: boolean; resolve?: AddressResolver } = {}) {
     // Blindagem: o bypass de SSRF para fixtures locais NUNCA pode ser ligado fora de teste.
     if (opts.allowPrivateForTest && process.env.NODE_ENV !== 'test') {
       throw new Error('allowPrivateForTest só é permitido em ambiente de teste (NODE_ENV=test)')
@@ -39,10 +39,10 @@ export class PassiveScanner {
     // Produção SEMPRE valida SSRF antes de tocar a rede. allowPrivate só p/ fixture local.
     const url = allowPrivate
       ? new URL(/^https?:\/\//.test(input) ? input : `https://${input}`)
-      : await validateScanUrl(input)
+      : await validateScanUrl(input, { resolve: this.opts.resolve })
     const saas = url.hostname
     const runId = randomUUID()
-    const dispatcher = createSafeDispatcher(allowPrivate)
+    const dispatcher = createSafeDispatcher(allowPrivate, this.opts.resolve)
     const deadline = Date.now() + SCAN_DEADLINE_MS
     const page = new PageClient(url, deadline, dispatcher)
 

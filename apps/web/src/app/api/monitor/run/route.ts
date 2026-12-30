@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { runMonitor, formatAlertEmail, PassiveScanner, type ScanDiff } from '@fracta/web-scan'
 import { hasBearer } from '@/lib/bearer'
+import { resolveHost } from '@/lib/resolver'
 import { getStore } from '@/lib/scan-store'
 import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
   if (!store) return Response.json({ ok: false, store: 'down' }, { status: 503 })
 
   const subs = store.listActiveSubscriptions()
-  const scanner = new PassiveScanner()
+  const scanner = new PassiveScanner({ resolve: resolveHost })
   const dryRun = !emailEnabled()
   let sent = 0
   // Só o id da assinatura: esta resposta é impressa no log PÚBLICO do GitHub Actions.

@@ -1,5 +1,6 @@
 export { validateScanUrl, isBlockedIp, withoutSecrets } from './ssrf-guard.js'
 export type { AddressResolver } from './ssrf-guard.js'
+export { createNetworkResolver } from './network-resolver.js'
 export { createSafeClient, createSafeDispatcher, makeValidatingLookup } from './safe-fetch.js'
 export { PassiveScanner } from './passive-scanner.js'
 export { grade } from './grader.js'

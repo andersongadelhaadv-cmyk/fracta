@@ -31,7 +31,7 @@ const ERRORS = [
   ['429', 'target_rate_limited', 'o site foi analisado vezes demais, por qualquer pessoa'],
   ['500', 'internal_error', 'erro interno do Fracta'],
   ['502', 'scan_failed', 'a análise falhou do nosso lado'],
-  ['503', 'busy', 'muitas análises ao mesmo tempo'],
+  ['503', 'busy', 'muitas análises ao mesmo tempo, no site todo ou suas (máximo de 3 por IP)'],
 ] as const
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

@@ -26,6 +26,7 @@ import { FractaReporter } from '@fracta/reporter'
 import { SqliteFindingStore } from '@fracta/store'
 import { LlmEnricher } from '@fracta/llm'
 import pkg from '../package.json' with { type: 'json' }
+import { clean } from './terminal.js'
 
 const BANNER = `
 ███████╗██████╗  █████╗  ██████╗████████╗ █████╗
@@ -156,7 +157,7 @@ Options:
       process.stdout.write(`${out}\n`)
     } catch (e) {
       const err = e as Error
-      console.error(err instanceof SsrfError ? `[Fracta] Recusado: ${err.message}.` : `[Fracta] Falha na análise: ${err.message}`)
+      console.error(err instanceof SsrfError ? `[Fracta] Recusado: ${clean(err.message)}.` : `[Fracta] Falha na análise: ${clean(err.message)}`)
       if (/interno/.test(err.message)) console.error('         `url` só analisa endereço público. Para localhost ou staging interno, use `fracta scan` com targets.yaml.')
       process.exitCode = 1
     }
@@ -179,7 +180,7 @@ Options:
       const err = e as Error
       console.error(err.name === 'BrowserUnavailableError'
         ? err.message
-        : `[Fracta] Falha na verificação: ${err.message}`)
+        : `[Fracta] Falha na verificação: ${clean(err.message)}`)
       process.exit(1)
     }
   }
@@ -200,7 +201,7 @@ Options:
       const err = e as Error
       console.error(err.name === 'BrowserUnavailableError'
         ? err.message
-        : `[Fracta] Falha na auditoria de CSP: ${err.message}`)
+        : `[Fracta] Falha na auditoria de CSP: ${clean(err.message)}`)
       process.exit(1)
     }
   }

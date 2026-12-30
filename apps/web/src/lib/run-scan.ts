@@ -8,6 +8,7 @@ import { rateLimiter, targetLimiter } from './rate-limit'
 import { getClientIp, rateKey } from './client-ip'
 import { CACHE_TTL_MS } from './config'
 import { readJsonObject } from './read-json'
+import { resolveHost } from './resolver'
 
 /** Códigos de erro da API pública: contrato, não renomear. */
 export type ScanErrorCode =
@@ -20,8 +21,11 @@ export type ScanOutcome =
 
 /** Teto do processo: impede usar o Fracta como refletor de tráfego e protege a memória. */
 const MAX_CONCURRENT_SCANS = 10
+/** Fatia de um visitante: sem ela, um só ocupa as 10 vagas com sites lentos. */
+const MAX_CONCURRENT_PER_IP = 3
 // globalThis: cada rota tem o próprio bundle, e o teto vale para a soma delas.
-const g = globalThis as unknown as { __fractaInFlight?: number }
+const g = globalThis as unknown as { __fractaInFlight?: number; __fractaInFlightByIp?: Map<string, number> }
+const byIp = (g.__fractaInFlightByIp ??= new Map())
 
 /**
  * Fluxo único da home e da API pública: limite por IP → SSRF guard → cache por URL →
@@ -46,7 +50,8 @@ async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
   if (!input) return { ok: false, status: 400, code: 'missing_url', message: 'Informe uma URL para analisar.' }
   if (input.length > 2048) return { ok: false, status: 400, code: 'url_too_long', message: 'URL longa demais.' }
 
-  const quota = rateLimiter.check(rateKey(getClientIp(req)))
+  const client = rateKey(getClientIp(req))
+  const quota = rateLimiter.check(client)
   if (!quota.allowed) {
     const retryAfterS = Math.ceil(quota.retryAfterMs / 1000)
     return { ok: false, status: 429, code: 'rate_limited', message: `Muitas análises deste IP. Tente novamente em ~${retryAfterS}s.`, retryAfterS, quota }
@@ -55,7 +60,7 @@ async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
   // SSRF guard (mensagem clara aqui; o scanner ainda revalida o IP no connect)
   let validated: URL
   try {
-    validated = await validateScanUrl(input)
+    validated = await validateScanUrl(input, { resolve: resolveHost })
   } catch (e) {
     return e instanceof SsrfError
       ? { ok: false, status: 400, code: 'url_refused', message: `Recusado: ${e.message}.`, quota }
@@ -77,6 +82,9 @@ async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
   if ((g.__fractaInFlight ?? 0) >= MAX_CONCURRENT_SCANS) {
     return { ok: false, status: 503, code: 'busy', message: 'Muitas análises ao mesmo tempo. Tente de novo em instantes.', retryAfterS: 10, quota }
   }
+  if ((byIp.get(client) ?? 0) >= MAX_CONCURRENT_PER_IP) {
+    return { ok: false, status: 503, code: 'busy', message: `Você já tem ${MAX_CONCURRENT_PER_IP} análises em andamento. Espere uma terminar.`, retryAfterS: 10, quota }
+  }
   const target = targetLimiter.check(validated.hostname.replace(/\.$/, ''))
   if (!target.allowed) {
     const retryAfterS = Math.ceil(target.retryAfterMs / 1000)
@@ -85,14 +93,18 @@ async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
 
   let result: PassiveScanResult
   g.__fractaInFlight = (g.__fractaInFlight ?? 0) + 1
+  byIp.set(client, (byIp.get(client) ?? 0) + 1)
   try {
-    result = await new PassiveScanner().scan(normalized)
+    result = await new PassiveScanner({ resolve: resolveHost }).scan(normalized)
   } catch {
     // Pós-validação o scanner não deveria lançar (alvo inacessível vira inconclusive);
     // qualquer erro inesperado é honesto e genérico — nunca afirmamos "seguro" nem vazamos stack.
     return { ok: false, status: 502, code: 'scan_failed', message: 'Não foi possível concluir a análise. Tente novamente.', quota }
   } finally {
     g.__fractaInFlight--
+    const left = byIp.get(client)! - 1
+    if (left > 0) byIp.set(client, left)
+    else byIp.delete(client)
   }
 
   // Persiste (gera shareId). Store indisponível → resultado sem link.

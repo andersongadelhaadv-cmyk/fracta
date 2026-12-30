@@ -7,6 +7,9 @@ export const RATE_LIMIT = { limit: 10, windowMs: 10 * 60 * 1000 } // 10 análise
 /** Análises novas (fora do cache) por site analisado, somando todos os visitantes. Reduz o uso do Fracta contra um alvo; subdomínios contam à parte. */
 export const TARGET_RATE_LIMIT = { limit: 20, windowMs: 10 * 60 * 1000 }
 
+/** Pedidos de confirmação por e-mail, somando todos os visitantes: acima disso é abuso do nosso remetente. */
+export const CONFIRM_EMAIL_LIMIT = { limit: 60, windowMs: 60 * 60 * 1000 }
+
 /** Caminho do SQLite (volume na VPS). */
 export const DB_PATH = process.env.FRACTA_WEB_DB ?? './fracta-web.db'
 

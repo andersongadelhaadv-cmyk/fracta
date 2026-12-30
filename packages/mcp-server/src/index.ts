@@ -324,7 +324,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       } catch (e) {
         const msg = e instanceof Error && e.name === 'BrowserUnavailableError'
           ? e.message
-          : `Falha na verificação em runtime: ${oneLine(e instanceof Error ? e.message : String(e))}`
+          : `Falha na verificação em runtime.\n${untrustedBlock(oneLine(e instanceof Error ? e.message : String(e)))}`
         return reply(msg, true)
       }
     }
@@ -340,7 +340,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       } catch (e) {
         const msg = e instanceof Error && e.name === 'BrowserUnavailableError'
           ? e.message
-          : `Falha na auditoria de CSP em runtime: ${oneLine(e instanceof Error ? e.message : String(e))}`
+          : `Falha na auditoria de CSP em runtime.\n${untrustedBlock(oneLine(e instanceof Error ? e.message : String(e)))}`
         return reply(msg, true)
       }
     }

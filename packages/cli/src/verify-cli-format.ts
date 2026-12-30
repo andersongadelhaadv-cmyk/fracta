@@ -1,4 +1,5 @@
 import type { VerifyReport } from '@fracta/verify'
+import { clean } from './terminal.js'
 
 /** Formata o `verify` (consentimento/trackers) para o terminal. Puro e testável. */
 export function formatVerifyCli(r: VerifyReport): string {
@@ -11,7 +12,7 @@ export function formatVerifyCli(r: VerifyReport): string {
       ? `⚠️  trackers dispararam ANTES do consentimento: ${r.evidence.trackers.map(t => t.name).join(', ')}`
       : '✅ nenhum tracker disparou antes do consentimento',
     `CMP: ${r.evidence.cmp.detected ? r.evidence.cmp.vendor : 'não detectado'}`,
-    ...r.findings.map(f => `- [${f.severity}] ${f.title}`),
+    ...r.findings.map(f => `- [${f.severity}] ${clean(f.title)}`),
   ].join('\n')
 }
 

@@ -3,14 +3,16 @@ import { validateScanUrl, withoutSecrets, SsrfError, formatConfirmEmail } from '
 import { getStore } from '@/lib/scan-store'
 import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
-import { rateLimiter } from '@/lib/rate-limit'
+import { confirmLimiter, rateLimiter } from '@/lib/rate-limit'
+import { resolveHost } from '@/lib/resolver'
 import { getClientIp, rateKey } from '@/lib/client-ip'
 import { readJsonObject } from '@/lib/read-json'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+// Sem `<>,;:"()`: `x<vitima@site.com>` passaria como caixa nova e furaria o limite por destinatário.
+const EMAIL_RE = /^[^@\s<>,;:"()[\]\\]+@[^@\s<>,;:"()[\]\\]+\.[^@\s<>,;:"()[\]\\]+$/
 /** Versão do texto de consentimento do `MonitorOptIn`. Mudou o texto, muda a versão. */
 const CONSENT_VERSION = 'monitor-2026-12'
 
@@ -38,7 +40,7 @@ export async function POST(req: NextRequest) {
 
   let url: string
   try {
-    url = withoutSecrets(await validateScanUrl(rawUrl))
+    url = withoutSecrets(await validateScanUrl(rawUrl, { resolve: resolveHost }))
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof SsrfError ? `Recusado: ${e.message}.` : 'URL inválida.' },
@@ -49,6 +51,9 @@ export async function POST(req: NextRequest) {
   const store = getStore()
   if (!store || !emailEnabled()) {
     return NextResponse.json({ error: 'O monitoramento está indisponível no momento. Tente mais tarde.' }, { status: 503 })
+  }
+  if (!confirmLimiter.check('all').allowed) {
+    return NextResponse.json({ error: 'Muitos pedidos de monitoramento agora. Tente mais tarde.' }, { status: 503 })
   }
   try {
     const token = store.requestSubscription(email, url, CONSENT_VERSION)
