@@ -15,7 +15,7 @@ export function formatUrlCli(r: PassiveScanResult, opts: { color?: boolean } = {
 
   const lines = [
     `Fracta · ${clean(r.url)}`,
-    ...(r.finalUrl ? [`redirecionou para ${clean(r.finalUrl)}`] : []),
+    ...(r.finalUrl ? [`redirecionou para ${clean(r.finalUrl)}${r.grade ? `: a nota é da página desse host, não de ${clean(new URL(r.url).host)}` : ''}`] : []),
     '',
     r.grade
       ? paint(1, `Nota ${r.grade} · ${r.score}/100`)

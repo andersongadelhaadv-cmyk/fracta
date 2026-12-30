@@ -1,5 +1,6 @@
 ---
 title: "CORS com credenciais: por que o * falha e o que usar no lugar"
+seoTitle: "CORS com credenciais: por que o * falha"
 description: "Access-Control-Allow-Origin: * não funciona com cookies, e o conserto errado vaza dados. Entenda o que o navegador bloqueia e como usar uma allowlist."
 slug: "cors-access-control-allow-origin"
 date: "2026-06-30"

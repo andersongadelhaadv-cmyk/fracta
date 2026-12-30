@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { diffAgainstBaseline, resultsToBaseline, ratchetBaseline, type Baseline, type DomainResult } from '../monitor.js'
+import { diffAgainstBaseline, baselineNotices, resultsToBaseline, ratchetBaseline, type Baseline, type DomainResult } from '../monitor.js'
 import { buildReport } from '../report.js'
 
 function r(domain: string, grade: DomainResult['grade'], verdict: DomainResult['verdict'] = 'ok', score = 80): DomainResult {
@@ -106,5 +106,43 @@ describe('buildReport', () => {
   it('diz "sem regressões" quando limpo', () => {
     const md = buildReport([r('a.com', 'A')], [], '2026-06-30T00:00:00Z')
     expect(md).toContain('Sem regressões')
+  })
+})
+
+describe('régua (engine e checks) na referência', () => {
+  const ALL = ['security-headers', 'email-dns']
+  const at = (grade: DomainResult['grade'], engine: string | undefined, checks = ALL): DomainResult =>
+    ({ ...r('x.com', grade, grade ? 'ok' : 'inconclusive'), engine, checks })
+  const base = (d: DomainResult) => resultsToBaseline([d])
+
+  it('guarda engine e checks dentro da entrada, sem chave nova na raiz', () => {
+    const b = ratchetBaseline([at('A', 'v2')], {})
+    expect(Object.keys(b)).toEqual(['x.com'])
+    expect(b['x.com']).toMatchObject({ engine: 'v2', checks: ALL })
+  })
+  it.each(['v1', undefined])('engine %s → v2: refaz a referência com aviso, sem regressão', (old) => {
+    const [b, now] = [base(at('A', old)), [at('C', 'v2')]]
+    expect(diffAgainstBaseline(now, b)).toEqual([])
+    expect(ratchetBaseline(now, b)['x.com']).toMatchObject({ grade: 'C', engine: 'v2' })
+    const notices = baselineNotices(now, b)
+    expect(notices).toEqual(['x.com (x.com): referência refeita, as regras do Fracta mudaram (A → C)'])
+    expect(buildReport(now, [], '', notices)).toContain(`- ${notices[0]}`)
+    expect(diffAgainstBaseline([at('D', 'v2')], ratchetBaseline(now, b))).toHaveLength(1)
+  })
+  it('fora do ar na troca de régua não apaga a última nota', () => {
+    const b = base(at('A', 'v1'))
+    expect(ratchetBaseline([at(null, 'v2', [])], b)).toEqual(b)
+    expect(baselineNotices([at(null, 'v2', [])], b)).toHaveLength(1)
+  })
+  it('scan parcial não sobe a referência, mas queda nele é real', () => {
+    const b = base(at('B', 'v2'))
+    expect(ratchetBaseline([at('A', 'v2', ['security-headers'])], b)).toEqual(b)
+    expect(diffAgainstBaseline([at('D', 'v2', ['security-headers'])], b)).toHaveLength(1)
+  })
+  it('check a mais que derruba a nota refaz a referência com aviso', () => {
+    const [b, now] = [base(at('A', 'v2', ['security-headers'])), [at('B', 'v2')]]
+    expect(diffAgainstBaseline(now, b)).toEqual([])
+    expect(baselineNotices(now, b)[0]).toContain('conjunto de checks mudou')
+    expect(ratchetBaseline(now, b)['x.com'].grade).toBe('B')
   })
 })

@@ -27,8 +27,7 @@ describe('PassiveScanner lê o que o usuário pediu', () => {
       res.end('oi')
     }))
     const cookies = r.findings.filter((f) => f.agent === 'COOKIE Check').map((f) => f.title).join()
-    expect(cookies).toMatch(/: a/)
-    expect(cookies).toMatch(/: b/)
+    expect(cookies).toMatch(/: a, b$/)
   })
 
   it.each(['/app', '/?utm_source=x', '/app/inicio?a=1'])('URL %s é pedida como está, e a política resolve como link', async (path) => {

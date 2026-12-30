@@ -8,12 +8,15 @@ import { ZapApiSupporter } from '@/components/ZapApiSupporter'
 import { Footer } from '@/components/Footer'
 import { CopyBlock } from '@/components/CopyBlock'
 import { MCP_INSTALL_CMD } from '@/lib/config'
+import { gradedFleet } from '@/lib/fleet'
+import { getStore } from '@/lib/scan-store'
 
 // `/?url=...` é a mesma página: o canonical evita duplicata no índice.
 export const metadata: Metadata = { alternates: { canonical: 'https://fracta.pro' } }
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ url?: string | string[] }> }) {
   const { url } = await searchParams
+  const fleet = gradedFleet(getStore())
   return (
     <main className="relative">
       {/* nav */}
@@ -38,7 +41,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
             </div>
             <p className="mt-5 text-sm text-muted">
               <span className="font-mono font-medium text-accent">100% grátis</span>{' '}
-              <span className="text-faint font-mono text-xs">· sem cadastro · resultado na hora · open-source · 12 SaaS da nossa frota auditados</span>
+              <span className="text-faint font-mono text-xs">· sem cadastro · resultado na hora · open-source{fleet.length > 1 && ` · ${fleet.length} SaaS da nossa frota auditados`}</span>
             </p>
           </div>
           <div className="relative">
@@ -158,7 +161,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
       </section>
 
       {/* prova: notas reais da frota */}
-      <FleetProof />
+      <FleetProof fleet={fleet} />
 
       {/* auto-auditoria LGPD — praticamos o que pregamos */}
       <section className="border-b border-border">

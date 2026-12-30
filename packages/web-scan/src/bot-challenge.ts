@@ -5,9 +5,15 @@ export interface ChallengeResult {
   vendor: string | null
 }
 
-/** Marcadores de página de desafio (JS challenge / managed challenge) do Cloudflare. */
-const CF_BODY =
-  /just a moment\.\.\.|challenge-platform|cf-browser-verification|cf_chl_opt|_cf_chl|enable javascript and cookies to continue|checking (if the site connection is secure|your browser before)/i
+/** Só a página de desafio do Cloudflare tem isto. */
+const CF_CHALLENGE = /<title>\s*(?:just a moment|um momento)|cf_chl_opt|_cf_chl/i
+/**
+ * Aparece no desafio, mas também em página normal: o Cloudflare injeta um script de
+ * `challenge-platform` em páginas comuns. Só vale junto com status de bloqueio.
+ */
+const CF_HINT =
+  /just a moment\.\.\.|challenge-platform|cf-browser-verification|enable javascript and cookies to continue|checking (if the site connection is secure|your browser before)/i
+const BLOCK_STATUS = [403, 429, 503]
 
 /**
  * Detecta DETERMINISTICAMENTE se a resposta é um desafio de bot-management (não o
@@ -29,16 +35,14 @@ export function detectBotChallenge(
 
   // Cloudflare — header explícito de mitigação, ou marcadores de challenge no corpo.
   if (get('cf-mitigated')) return { challenged: true, vendor: 'Cloudflare' }
-  if (CF_BODY.test(b) && (server.includes('cloudflare') || /cf-chl|cloudflare/i.test(b))) {
-    return { challenged: true, vendor: 'Cloudflare' }
-  }
-  if (server.includes('cloudflare') && (status === 403 || status === 503 || status === 429) && CF_BODY.test(b)) {
+  const blocked = BLOCK_STATUS.includes(status)
+  if ((CF_CHALLENGE.test(b) || (blocked && CF_HINT.test(b))) && (server.includes('cloudflare') || /cf-chl|cloudflare/i.test(b))) {
     return { challenged: true, vendor: 'Cloudflare' }
   }
 
   // Uma página de verdade pode CITAR esses fornecedores (blog, script de terceiro). O desafio
   // é uma casca: resposta de bloqueio ou página sem conteúdo.
-  if (![403, 429, 503].includes(status) && stripHtml(b).length > 500) return { challenged: false, vendor: null }
+  if (!blocked && stripHtml(b).length > 500) return { challenged: false, vendor: null }
 
   // Outros bot-managers comuns (best-effort, marcadores conhecidos).
   if (/incapsula|_incap_|visid_incap|imperva/i.test(b) || server.includes('incapsula')) {

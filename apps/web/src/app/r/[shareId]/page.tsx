@@ -3,8 +3,8 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getStore } from '@/lib/scan-store'
 import { ReportView } from '@/components/ReportView'
-import { EditorCta } from '@/components/EditorCta'
-import { Wordmark } from '@/components/Wordmark'
+import { Header } from '@/components/Header'
+import { Footer } from '@/components/Footer'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -46,16 +46,14 @@ export default async function ResultPage({ params }: { params: Promise<{ shareId
 
   return (
     <main className="min-h-screen">
-      <header className="mx-auto flex max-w-content items-center justify-between px-5 py-5">
-        <Link href="/"><Wordmark className="text-base" /></Link>
-        <Link href="/" className="font-mono text-xs text-accent hover:underline">nova análise →</Link>
-      </header>
-      <div className="px-5 pb-8">
+      <Header />
+      <div className="mx-auto max-w-content px-5 pb-16">
+        <p className="mb-3 text-right">
+          <Link href="/" className="font-mono text-xs text-accent hover:underline">nova análise →</Link>
+        </p>
         <ReportView result={result} shareId={shareId} />
       </div>
-      <div className="pb-16">
-        <EditorCta />
-      </div>
+      <Footer />
     </main>
   )
 }

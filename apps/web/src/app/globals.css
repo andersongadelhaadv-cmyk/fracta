@@ -9,6 +9,7 @@
   --surface-2: #15181d;
   --border: #1f2329;
   --border-strong: #2b3038;
+  --field-border: #6b737c; /* borda de campo: 3:1 ou mais sobre bg e surface (WCAG 1.4.11) */
   --text: #e7e9ec;
   --muted: #8b9299;
   --faint: #7a828a;

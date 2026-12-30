@@ -1,5 +1,6 @@
 ---
 title: "LGPD para SaaS: o checklist mínimo que evita dor de cabeça com a ANPD"
+seoTitle: "LGPD para SaaS: o checklist mínimo"
 description: "Checklist prático de LGPD para SaaS: base legal, política, direitos do titular, DPO, contratos e cookies. O mínimo para reduzir risco com a ANPD."
 slug: "lgpd-saas-checklist"
 date: "2026-06-30"

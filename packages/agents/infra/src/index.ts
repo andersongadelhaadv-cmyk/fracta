@@ -3,7 +3,7 @@ import { connect } from 'node:net'
 import type {
   SecurityAgent, ScanScope, Finding, AgentCategory, Severity, ProposedFix,
 } from '@fracta/core'
-import { SkippedCheck, stableFindingId } from '@fracta/core'
+import { SkippedCheck, createSnippetKeyer, stableFindingId } from '@fracta/core'
 
 /**
  * Sonda UMA porta TCP num host. Retorna `true` SOMENTE quando a conexão é
@@ -30,11 +30,37 @@ export const defaultProbePort: PortProber = (host, port, timeoutMs) =>
     socket.once('error', () => finish(false)) // recusada/erro → fechada
   })
 
-/** Portas de banco/cache que NUNCA deveriam estar abertas à internet. */
+/** Portas de banco/cache/fila que NUNCA deveriam estar abertas à internet. */
 const DB_PORTS: ReadonlyArray<{ port: number; nome: string }> = [
   { port: 5432, nome: 'PostgreSQL' },
+  { port: 3306, nome: 'MySQL/MariaDB' },
+  { port: 1433, nome: 'SQL Server' },
+  { port: 27017, nome: 'MongoDB' },
   { port: 6379, nome: 'Redis' },
+  { port: 11211, nome: 'Memcached' },
+  { port: 9200, nome: 'Elasticsearch' },
+  { port: 9300, nome: 'Elasticsearch (transporte)' },
+  { port: 5672, nome: 'RabbitMQ' },
+  { port: 15672, nome: 'RabbitMQ (painel)' },
 ]
+
+const PORT = String.raw`\d+(?:-\d+)?|\$\{[^}]+\}|\$\w+`
+const BIND_IP = String.raw`\[[\da-fA-F:.]+\]|::1|\d+(?:\.\d+){3}|localhost|\$\{[^}]+\}|\$\w+`
+/** `[ip:]host:container[/proto]` da forma curta do compose. */
+const PORT_MAPPING = new RegExp(
+  String.raw`(?<=^|[\s"'\[,])(?:(${BIND_IP}):)?(${PORT}):(${PORT})(?:/(?:tcp|udp))?(?=["'\s,\]]|$)`, 'g')
+/** Endereço que só o próprio servidor alcança, inclusive como padrão de `${BIND:-127.0.0.1}`. */
+const LOOPBACK = /^(?:\$\{\w+:?-)?(?:127(?:\.\d+){3}|\[?::1\]?|localhost)\}?$/
+
+/** A porta cabe em `5432`, `5430-5435` ou no padrão de `${DB_PORT:-5432}`? */
+function coversPort(spec: string, port: number): boolean {
+  const m = spec.match(/^(?:\$\{\w+:?-)?(\d+)(?:-(\d+))?\}?$/)
+  return m !== null && port >= Number(m[1]) && port <= Number(m[2] ?? m[1])
+}
+
+const UFW_DOCKER =
+  'Atenção: `ufw deny` NÃO bloqueia porta publicada pelo Docker, porque o Docker cria as próprias regras de ' +
+  'iptables e o tráfego do container não passa pelas do ufw.'
 
 const PROBE_TIMEOUT_MS = 4_000
 
@@ -107,31 +133,32 @@ export class InfraAgent implements SecurityAgent {
   // 1) Portas de banco expostas — o achado de infra mais perigoso. -----------
   private async checkExposedDbPorts(scope: ScanScope, host: string): Promise<Finding[]> {
     const findings: Finding[] = []
-    for (const { port, nome } of DB_PORTS) {
-      const open = await this.probePort(host, port, PROBE_TIMEOUT_MS)
-      if (!open) continue
+    // Em paralelo: em série, só os timeouts já passariam do limite do agente.
+    const open = await Promise.all(DB_PORTS.map(({ port }) => this.probePort(host, port, PROBE_TIMEOUT_MS)))
+    for (const { port, nome } of DB_PORTS.filter((_, i) => open[i])) {
       const location = `${host}:${port}`
       findings.push(this.finding(scope, {
         rule: `db-port-exposed:${port}`,
         location,
         severity: 'critical',
-        title: `Porta de banco exposta à internet: ${nome} (${port})`,
+        title: `Porta de banco/cache/fila exposta à internet: ${nome} (${port})`,
         description:
           `A porta ${port} (${nome}) ACEITOU conexão TCP a partir do exterior em ${location}. ` +
-          `Um banco de dados/cache alcançável pela internet é o vetor de comprometimento mais grave: ` +
+          `Um banco, cache ou fila alcançável pela internet é o vetor de comprometimento mais grave: ` +
           `permite ataques de força bruta, exploração direta e exfiltração de dados.`,
         evidence: `TCP connect aceito em ${location} (porta aberta externamente)`,
         recommendation:
-          `Bloqueie a porta ${port} no firewall e faça o serviço escutar apenas em localhost (127.0.0.1).`,
+          `Faça o serviço escutar apenas em localhost (127.0.0.1). Se ele roda em Docker, publique como ` +
+          `\`"127.0.0.1:${port}:${port}"\` ou não publique a porta. ${UFW_DOCKER}`,
         proposedFix: {
           description:
-            `Bloqueie a porta no firewall e vincule o ${nome} ao localhost. ` +
-            `Ex.: \`sudo ufw deny ${port}/tcp\` e configure o ${nome} para bind 127.0.0.1.`,
-          command: `sudo ufw deny ${port}/tcp`,
+            `Serviço em Docker: troque o mapeamento por \`"127.0.0.1:${port}:${port}"\` e recrie o container. ` +
+            `Serviço instalado direto no servidor: configure o ${nome} para bind 127.0.0.1 e, como segunda ` +
+            `camada, \`sudo ufw deny ${port}/tcp\`.`,
           riskOfApplying:
-            `PROPOSTA — revise antes. Bloquear uma porta EM USO pode cortar a conectividade da aplicação ` +
+            `PROPOSTA — revise antes. Fechar uma porta EM USO pode cortar a conectividade da aplicação ` +
             `se ela se conecta ao ${nome} por esta interface pública. Garanta que a app usa rede interna/localhost ` +
-            `antes de bloquear, ou você derruba o serviço.`,
+            `antes de fechar, ou você derruba o serviço.`,
         },
       }))
     }
@@ -201,43 +228,42 @@ export class InfraAgent implements SecurityAgent {
     const findings: Finding[] = []
     const lines = text.split(/\r?\n/)
 
-    // 3a) Portas de DB/Redis publicadas para o host via `ports:`.
-    const seenPublished = new Set<number>()
-    for (const { port, nome } of DB_PORTS) {
-      const idx = lines.findIndex(l => this.publishesDbPort(l, port))
-      if (idx === -1 || seenPublished.has(port)) continue
-      seenPublished.add(port)
-      findings.push(this.finding(scope, {
-        rule: `compose-db-published:${port}`,
-        location: `${path}:${idx + 1}`,
-        severity: 'high',
-        title: `docker-compose publica porta de banco no host: ${nome} (${port})`,
-        description:
-          `O compose mapeia a porta ${port} (${nome}) para o host via \`ports:\` (linha ${idx + 1}), ` +
-          `o que pode expor o banco para fora do Docker. Use \`expose:\` / rede interna para que apenas ` +
-          `outros containers alcancem o serviço.`,
-        evidence: `linha ${idx + 1}: ${this.sanitizeLine(lines[idx])}`,
-        recommendation:
-          `Troque \`ports:\` por \`expose: ["${port}"]\` (ou rede interna) para o serviço ${nome}, ` +
-          `assim ele não fica acessível pelo host.`,
-        proposedFix: {
+    // 3a) Portas de banco/cache/fila publicadas para fora do servidor via `ports:`.
+    const keyFor = createSnippetKeyer()
+    lines.forEach((line, i) => {
+      for (const { port, nome, mapping } of this.publishedDbPorts(line)) {
+        findings.push(this.finding(scope, {
+          rule: keyFor(`compose-db-published:${port}`, path, mapping),
+          location: path,
+          severity: 'high',
+          title: `docker-compose publica porta de banco/cache/fila no host: ${nome} (${port})`,
           description:
-            `No serviço do ${nome}, remova o mapeamento \`ports: "${port}:${port}"\` e use ` +
-            `\`expose: ["${port}"]\`, deixando o acesso restrito à rede interna do Compose.`,
-          riskOfApplying:
-            `PROPOSTA — revise antes. Se algum processo no HOST (fora do Docker) depende dessa porta publicada, ` +
-            `removê-la quebra essa conexão. Confirme que só containers usam o ${nome} antes de aplicar.`,
-        },
-      }))
-    }
+            `O compose publica a porta ${port} (${nome}) via \`ports:\` (linha ${i + 1}) sem prendê-la ao localhost, ` +
+            `o que pode expor o serviço para fora do servidor. ${UFW_DOCKER}`,
+          evidence: `linha ${i + 1}: ${line.trim()}`,
+          recommendation:
+            `Se só containers usam o ${nome}, troque \`ports:\` por \`expose: ["${port}"]\` (rede interna). ` +
+            `Se o próprio servidor precisa acessar, prenda em localhost: \`"127.0.0.1:${port}:${port}"\`.`,
+          proposedFix: {
+            description:
+              `No serviço do ${nome}, remova o mapeamento \`${mapping}\` e use \`expose: ["${port}"]\`, ` +
+              `ou publique só no localhost com \`"127.0.0.1:${port}:${port}"\`.`,
+            riskOfApplying:
+              `PROPOSTA — revise antes. Se algum processo no HOST ou em outra máquina depende dessa porta publicada, ` +
+              `a mudança pode quebrar essa conexão. Confirme quem usa o ${nome} antes de aplicar.`,
+          },
+        }))
+      }
+    })
 
     // 3b) Segredo em texto plano (literal, não interpolação `${VAR}`).
     lines.forEach((line, i) => {
       const varName = this.plaintextSecretVarName(line)
       if (!varName) return
       findings.push(this.finding(scope, {
-        rule: 'compose-plaintext-secret',
-        location: `${path}:${i + 1}`,
+        // Só o nome da variável: um id derivado do valor permitiria testar senhas fracas contra ele.
+        rule: keyFor('compose-plaintext-secret', path, varName),
+        location: path,
         severity: 'high',
         title: `Segredo em texto plano no docker-compose: ${varName}`,
         description:
@@ -301,17 +327,20 @@ export class InfraAgent implements SecurityAgent {
     return re.test(text)
   }
 
-  /** Linha de `ports:` que publica a porta de DB para o host (ex.: "5432:5432", "127.0.0.1:5432:5432:..."). */
-  private publishesDbPort(line: string, port: number): boolean {
-    // Mapeamento host:container — a porta de DB aparece seguida de `:` e outra porta.
-    // Cobre "5432:5432", - 5432:5432, "127.0.0.1:5432:5432". Exige o `:porta` para
-    // não confundir com `expose: ["5432"]` (que NÃO publica no host).
-    if (new RegExp(`(^|[\\s"':])${port}\\s*:\\s*\\d`).test(line)) return true
-    // Porta do host diferente ("5433:5432", "${DB_PORT:-5433}:5432") expõe o mesmo banco. Só em
-    // item de lista ou `ports: [...]`, para não confundir com host:porta de uma URL.
-    if (!/^\s*(?:-|ports\s*:)/.test(line)) return false
-    const host = '(?:\\d+|\\$\\{[^}]+\\})'
-    return new RegExp(`(?:^|[\\s"'\\[,])(?:\\d{1,3}(?:\\.\\d{1,3}){3}:)?${host}:${port}(?:/tcp)?(?=["'\\s,\\]]|$)`).test(line)
+  /**
+   * Portas de banco/cache/fila que a linha publica fora do localhost. Só a forma curta
+   * (`[ip:]host:container`), em item de lista ou `ports: [...]`, para não confundir com o
+   * host:porta de uma URL. `expose: ["5432"]` não tem mapeamento e não publica.
+   */
+  private publishedDbPorts(line: string): Array<{ port: number; nome: string; mapping: string }> {
+    if (!/^\s*(?:-|ports\s*:|["'[])/.test(line)) return []
+    const out: Array<{ port: number; nome: string; mapping: string }> = []
+    for (const [mapping, ip, host, container] of line.replace(/\s#.*$/, '').matchAll(PORT_MAPPING)) {
+      if (ip && LOOPBACK.test(ip)) continue
+      const db = DB_PORTS.find(d => coversPort(container, d.port)) ?? DB_PORTS.find(d => coversPort(host, d.port))
+      if (db) out.push({ ...db, mapping })
+    }
+    return out
   }
 
   /** Nome da var de um segredo literal (não interpolação). `null` se não houver. */
@@ -338,11 +367,6 @@ export class InfraAgent implements SecurityAgent {
       if (/^\s+[\w.-]+\s*:\s*$/.test(l)) return true
     }
     return false
-  }
-
-  /** Remove o valor após `:`/`=` de uma linha, preservando a chave (p/ evidência segura). */
-  private sanitizeLine(line: string): string {
-    return line.trim()
   }
 
   /** Monta um Finding com os campos invariantes do agente. */

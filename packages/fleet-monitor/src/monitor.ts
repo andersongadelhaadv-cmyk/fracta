@@ -1,5 +1,5 @@
-import { PassiveScanner } from '@fracta/web-scan'
-import type { ScanGrade, ScanVerdict } from '@fracta/web-scan'
+import { ENGINE_VERSION, PassiveScanner } from '@fracta/web-scan'
+import type { PassiveScanResult, ScanGrade, ScanVerdict } from '@fracta/web-scan'
 import { FLEET, type FleetTarget } from './fleet.js'
 
 export interface DomainResult {
@@ -9,9 +9,14 @@ export interface DomainResult {
   score: number | null
   verdict: ScanVerdict
   scannedAt: string
+  /** Versão das regras do scan. Ausente em entradas antigas do baseline. */
+  engine?: string
+  /** Checks que rodaram. */
+  checks?: string[]
 }
 
-export type BaselineEntry = Pick<DomainResult, 'grade' | 'score' | 'verdict' | 'scannedAt'>
+export type BaselineEntry = Omit<DomainResult, 'domain' | 'label'>
+/** Mapa liso: cada chave é um domínio. Metadado vai DENTRO da entrada, nunca na raiz. */
 export type Baseline = Record<string, BaselineEntry>
 
 export type RegressionKind = 'grade-drop' | 'went-inconclusive'
@@ -27,33 +32,63 @@ export interface Regression {
 /** A é melhor (rank maior). Drop = rank atual < rank do baseline. */
 const RANK: Record<ScanGrade, number> = { A: 6, B: 5, C: 4, D: 3, E: 2, F: 1 }
 
+const toEntry = ({ grade, score, verdict, scannedAt, engine, checks }: DomainResult): BaselineEntry =>
+  ({ grade, score, verdict, scannedAt, engine, checks })
+
+/**
+ * O que fazer com a referência de um alvo:
+ *  - update: igual ou melhor, a catraca sobe.
+ *  - regressed: piorou de verdade; mantém a referência boa e alerta.
+ *  - rebase: as notas não são comparáveis (regras ou checks diferentes); refaz a referência e avisa.
+ *  - keep: o scan atual não serve de referência (parcial, ou fora do ar com outra régua).
+ */
+type Outcome = 'update' | 'regressed' | 'rebase' | 'keep'
+
+function compare(r: DomainResult, base: BaselineEntry | undefined): Outcome {
+  if (!base) return 'update'
+  const sameEngine = r.engine === base.engine
+  if (r.grade === null) return base.verdict !== 'ok' ? 'update' : sameEngine ? 'regressed' : 'keep'
+  if (base.grade === null) return 'update'
+  if (!sameEngine) return 'rebase'
+  const extra = (r.checks ?? []).some((c) => !base.checks?.includes(c))
+  const partial = (base.checks ?? []).some((c) => !r.checks?.includes(c))
+  if (RANK[r.grade] < RANK[base.grade]) {
+    // Com menos checks e nota menor, a queda é real; com checks a mais, pode vir só deles.
+    return !extra ? 'regressed' : partial ? 'keep' : 'rebase'
+  }
+  return partial ? 'keep' : 'update'
+}
+
 /**
  * Detecta regressões comparando o scan atual com o baseline (último estado conhecido).
  * PURA (sem rede) — testável. Duas classes de alerta:
  *  - grade-drop: a nota A–F piorou (ex.: A → C).
  *  - went-inconclusive: um alvo que avaliávamos ('ok') ficou inacessível ('inconclusive').
- * Melhora de nota NÃO é regressão. Alvo sem baseline (novo) é ignorado aqui.
+ * Melhora de nota NÃO é regressão, nem nota medida com outra régua. Alvo novo é ignorado aqui.
  */
 export function diffAgainstBaseline(results: DomainResult[], baseline: Baseline): Regression[] {
-  const regs: Regression[] = []
-  for (const r of results) {
+  return results.filter((r) => compare(r, baseline[r.domain]) === 'regressed').map((r) => {
+    const { domain, label } = r
+    return r.grade
+      ? { domain, label, kind: 'grade-drop', before: baseline[domain].grade!, after: r.grade }
+      : { domain, label, kind: 'went-inconclusive', before: 'avaliado', after: 'inacessível' }
+  })
+}
+
+/** Alvos em que a comparação não foi feita, para o resumo: silêncio pareceria "sem regressão". */
+export function baselineNotices(results: DomainResult[], baseline: Baseline): string[] {
+  return results.flatMap((r) => {
     const base = baseline[r.domain]
-    if (!base) continue
-    if (r.grade && base.grade && RANK[r.grade] < RANK[base.grade]) {
-      regs.push({ domain: r.domain, label: r.label, kind: 'grade-drop', before: base.grade, after: r.grade })
-    } else if (base.verdict === 'ok' && r.verdict === 'inconclusive') {
-      regs.push({ domain: r.domain, label: r.label, kind: 'went-inconclusive', before: 'avaliado', after: 'inacessível' })
-    }
-  }
-  return regs
+    const outcome = compare(r, base)
+    const why = base?.engine !== r.engine ? 'as regras do Fracta mudaram' : 'o conjunto de checks mudou'
+    if (outcome === 'rebase') return [`${r.label} (${r.domain}): referência refeita, ${why} (${base.grade} → ${r.grade})`]
+    if (outcome === 'keep') return [`${r.label} (${r.domain}): scan ${r.grade ? 'parcial' : 'inconclusivo'}, referência anterior mantida`]
+    return []
+  })
 }
 
 export function resultsToBaseline(results: DomainResult[]): Baseline {
-  const b: Baseline = {}
-  for (const r of results) {
-    b[r.domain] = { grade: r.grade, score: r.score, verdict: r.verdict, scannedAt: r.scannedAt }
-  }
-  return b
+  return Object.fromEntries(results.map((r) => [r.domain, toEntry(r)]))
 }
 
 /**
@@ -72,17 +107,8 @@ export function resultsToBaseline(results: DomainResult[]): Baseline {
 export function ratchetBaseline(results: DomainResult[], baseline: Baseline): Baseline {
   const next: Baseline = { ...baseline }
   for (const r of results) {
-    const base = baseline[r.domain]
-    const entry: BaselineEntry = { grade: r.grade, score: r.score, verdict: r.verdict, scannedAt: r.scannedAt }
-    if (!base) {
-      next[r.domain] = entry // alvo novo: entra como está
-      continue
-    }
-    const regrediu =
-      (r.grade != null && base.grade != null && RANK[r.grade] < RANK[base.grade]) ||
-      (base.verdict === 'ok' && r.verdict === 'inconclusive')
-    if (!regrediu) next[r.domain] = entry // melhorou ou igual → catraca sobe
-    // regrediu → mantém o baseline bom; o alarme segue tocando até consertar
+    const outcome = compare(r, baseline[r.domain])
+    if (outcome === 'update' || outcome === 'rebase') next[r.domain] = toEntry(r)
   }
   return next
 }
@@ -101,14 +127,16 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
   return out
 }
 
+const ranChecks = (r: PassiveScanResult): string[] => r.checks.filter((c) => c.status === 'ok').map((c) => c.name)
+
 /** Scaneia a frota passivamente. Falha de um alvo vira 'inconclusive' (nunca derruba o lote). */
 export async function scanFleet(targets: FleetTarget[] = FLEET, concurrency = 4): Promise<DomainResult[]> {
-  return pool(targets, concurrency, async (t) => {
+  return pool(targets, concurrency, async ({ domain, label }) => {
     try {
-      const r = await new PassiveScanner().scan(t.domain)
-      return { domain: t.domain, label: t.label, grade: r.grade, score: r.score, verdict: r.verdict, scannedAt: r.scannedAt }
+      const r = await new PassiveScanner().scan(domain)
+      return { domain, label, grade: r.grade, score: r.score, verdict: r.verdict, scannedAt: r.scannedAt, engine: r.engine, checks: ranChecks(r) }
     } catch {
-      return { domain: t.domain, label: t.label, grade: null, score: null, verdict: 'inconclusive', scannedAt: new Date().toISOString() }
+      return { domain, label, grade: null, score: null, verdict: 'inconclusive', scannedAt: new Date().toISOString(), engine: ENGINE_VERSION, checks: [] }
     }
   })
 }

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Agent } from 'undici'
 import type { Finding, ScanScope } from '@fracta/core'
+import { stableFindingId } from '@fracta/core'
 import { HeadersAgent } from '@fracta/agent-headers'
-import { DnsAgent } from '@fracta/agent-dns'
+import { DnsAgent, hasOwnEmailDns } from '@fracta/agent-dns'
 import { validateScanUrl, type AddressResolver } from './ssrf-guard.js'
 import { PageClient, createSafeDispatcher } from './safe-fetch.js'
 import { findCookieIssues } from './cookie-check.js'
@@ -55,7 +56,8 @@ export class PassiveScanner {
     let detectedStack: string[] = []
 
     // Postura de e-mail/DNS (SPF/DMARC/DKIM): só queries DNS, independe da página → em paralelo.
-    const dns = within(new DnsAgent().run(this.scope('DNS Agent', saas, url, [], runId)), DNS_DEADLINE_MS)
+    // Host de plataforma ou IP não tem DNS de e-mail do dono: check pulado, não "ok".
+    const dns = !hasOwnEmailDns(url.hostname) ? null : within(new DnsAgent().run(this.scope('DNS Agent', saas, url, [], runId)), DNS_DEADLINE_MS)
       .then((f) => f, () => null) // DNS indisponível → check pulado, honesto
 
     try {
@@ -74,7 +76,7 @@ export class PassiveScanner {
       const challenge = detectBotChallenge(res.status, res.headers, html)
       if (challenge.challenged && challenge.vendor) {
         findings.push(...checkLgpdLite(html, setCookie, saas, runId, undefined, { vendor: challenge.vendor }))
-      } else if (res.status < 500) {
+      } else if (isGradable(res.status)) {
         contentRan = true
         findings.push(...findCookieIssues(setCookie, saas, runId))
         const policy = await this.readPolicy(html, final, deadline, dispatcher)
@@ -82,8 +84,9 @@ export class PassiveScanner {
       }
 
       // 2) HEADERS agent (passivo) — reusa o motor, transporte endurecido injetado.
-      //    Erro 5xx, bloqueio e desafio de bot não são o site: não rendem nota.
-      if (res.status < 500 && res.status !== 429 && !challenge.challenged) {
+      //    Erro 5xx, bloqueio (401/403/429) e desafio de bot não são o site: não rendem nota.
+      if (res.status >= 400 && res.status < 500 && !challenge.challenged) findings.push(httpStatusFinding(res.status, saas, runId))
+      if (isGradable(res.status) && !challenge.challenged) {
         const scope = this.scope('HEADERS Agent', saas, url, detectedStack, runId)
         findings.push(...(await new HeadersAgent({ createClient: () => page }).run(scope)))
         headersRan = true
@@ -169,6 +172,27 @@ export class PassiveScanner {
     } catch {
       return undefined
     }
+  }
+}
+
+const isGradable = (status: number): boolean => status < 500 && ![401, 403, 429].includes(status)
+
+function httpStatusFinding(status: number, saas: string, runId: string): Finding {
+  const evaluated = isGradable(status)
+  return {
+    id: stableFindingId({ saas, camada: 'security', rule: 'http-status' }),
+    runId,
+    agent: 'HTTP Status',
+    category: 'security',
+    camada: 'security',
+    severity: 'info',
+    title: evaluated ? `A página analisada é de erro (HTTP ${status})` : `O site recusou o acesso (HTTP ${status}) e não foi avaliado`,
+    description: evaluated
+      ? 'O endereço respondeu com uma página de erro. A nota vale para essa resposta e pode ser diferente da nota das páginas reais do site.'
+      : 'O que chegou foi a resposta do bloqueio, não a página que os visitantes veem. Dar nota a ela seria enganoso.',
+    evidence: `HTTP ${status}`,
+    recommendation: evaluated ? 'Escaneie o endereço de uma página que existe.' : 'Escaneie uma página pública ou libere o FractaBot no firewall.',
+    createdAt: new Date(),
   }
 }
 

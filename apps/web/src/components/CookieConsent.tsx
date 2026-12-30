@@ -41,8 +41,8 @@ const BTN =
   'rounded-md border border-border bg-surface-2 px-4 py-2 font-mono text-xs text-text hover:border-accent hover:text-accent'
 
 /**
- * Aviso de cookies de análise (GA4). Só aparece nas rotas públicas medidas
- * (lista de permissão em `lib/ga4.ts`). O gtag.js só é baixado DEPOIS do aceite.
+ * Aviso de cookies de análise (GA4). Só aparece sozinho nas rotas públicas medidas
+ * (lista de permissão em `lib/ga4.ts`); pelo link do rodapé, abre em qualquer página. O gtag.js só é baixado DEPOIS do aceite.
  */
 export function CookieConsent() {
   const pathname = usePathname()
@@ -82,8 +82,10 @@ export function CookieConsent() {
     [pathname],
   )
 
-  const open = reopened || choice === 'nenhuma'
-  if (!GA4_ENABLED || !open || !isTrackedPath(pathname)) return null
+  // Fora das rotas medidas o aviso não aparece sozinho, mas o link do rodapé sempre o abre:
+  // rever a escolha vale em qualquer página. O aceite ali só grava; `syncAnalytics` barra o GA4.
+  const open = reopened || (choice === 'nenhuma' && isTrackedPath(pathname))
+  if (!GA4_ENABLED || !open) return null
 
   return (
     <div

@@ -36,6 +36,10 @@ const TEXT = {
   },
 } as const
 
+/** Reconhece o achado também em relatório já salvo. */
+export const isHttpsProblem = (f: Finding, kind: HttpsProblem['kind']): boolean =>
+  f.agent === 'HTTPS Check' && f.title === TEXT[kind].title
+
 export function httpsFinding(problem: HttpsProblem, host: string, runId: string): Finding {
   const { severity, title, description, recommendation } = TEXT[problem.kind]
   return {

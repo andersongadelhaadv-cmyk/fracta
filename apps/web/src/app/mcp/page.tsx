@@ -5,15 +5,17 @@ import { Footer } from '@/components/Footer'
 import { CopyBlock } from '@/components/CopyBlock'
 import { TerminalDemo } from '@/components/TerminalDemo'
 import { MCP_INSTALL_CMD, MCP_INSTALL_CMD_WIN, MCP_JSON_CONFIG, MCP_JSON_CONFIG_WIN, MCP_TOOLS, REPO_URL } from '@/lib/config'
+import { social } from '@/lib/seo'
 
 const ext = { target: '_blank', rel: 'noopener noreferrer' } as const
 
+const DESCRIPTION = `Instale o Fracta no Claude e na linha de comando: audite seu repositório e seus SaaS direto do editor. Roda na sua máquina, sem login e sem conta. ${MCP_TOOLS.length} ferramentas MCP.`
+
 export const metadata: Metadata = {
   title: 'Use no seu editor e terminal — MCP & CLI',
-  description:
-    'Instale o Fracta no Claude e na linha de comando: audite seu repositório e seus SaaS direto do editor. Roda na sua máquina, sem login e sem conta. 10 ferramentas MCP.',
+  description: DESCRIPTION,
   alternates: { canonical: '/mcp' },
-  openGraph: { title: 'Fracta no seu editor (MCP) e terminal (CLI)', url: 'https://fracta.pro/mcp' },
+  ...social({ title: 'Fracta no seu editor (MCP) e terminal (CLI)', description: DESCRIPTION, url: 'https://fracta.pro/mcp' }),
 }
 
 const zeroTools = MCP_TOOLS.filter((t) => t.group === 'zero')
@@ -63,7 +65,7 @@ export default function McpPage() {
           </p>
           <div className="mt-10">
             <TerminalDemo />
-            <p className="mt-2 font-mono text-[11px] text-faint">sessão real — saída exata do comando, sem encenação</p>
+            <p className="mt-2 font-mono text-[11px] text-faint">exemplo — o resultado muda conforme o site e a versão</p>
           </div>
         </div>
       </section>
@@ -150,7 +152,7 @@ export default function McpPage() {
               </p>
               <p className="mt-3 text-sm text-muted">
                 É isso que autoriza os testes intrusivos: eles só rodam contra o que <span className="text-text">você</span> declarou.
-                Sem esse arquivo, as 4 ferramentas passivas abaixo já funcionam.
+                Sem esse arquivo, as {zeroTools.length} ferramentas passivas abaixo já funcionam.
               </p>
             </div>
           </div>
@@ -193,7 +195,7 @@ export default function McpPage() {
       {/* tabela completa */}
       <section className="border-b border-border">
         <div className="mx-auto max-w-content px-5 py-14">
-          <h2 className="font-mono text-xs uppercase tracking-wide text-muted">as 10 ferramentas</h2>
+          <h2 className="font-mono text-xs uppercase tracking-wide text-muted">as {MCP_TOOLS.length} ferramentas</h2>
 
           <h3 className="mt-6 text-sm text-text">Sem config <span className="text-faint">— funcionam já</span></h3>
           <div className="mt-3 grid gap-3">

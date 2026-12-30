@@ -5,6 +5,10 @@ import { Honesty } from './Honesty'
 import { MonitorOptIn } from './MonitorOptIn'
 import { BadgeEmbed } from './BadgeEmbed'
 import { ZapApiSupporter } from './ZapApiSupporter'
+import { EditorCta } from './EditorCta'
+import { CopyButton } from './CopyButton'
+import { toApiReport } from '@/lib/api-v1'
+import { REMOVAL_DAYS, removalMailto } from '@/lib/contact'
 import { sevColor, sevLabel, sortBySeverity, severityCounts } from '@/lib/grade-ui'
 
 function host(url: string): string {
@@ -25,9 +29,13 @@ export function ReportView({ result, shareId }: { result: PassiveScanResult; sha
           <h1 className="mt-1 truncate font-mono text-lg text-text">{host(result.url)}</h1>
           <p className="mt-1 text-xs text-muted">analisado em {date} (horário de Brasília)</p>
           {shareId && (
-            <p className="mt-1 text-xs text-muted">
+            <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
               <a href={`/api/v1/reports/${shareId}`} className="text-accent hover:underline">ver em JSON</a>
-              {' · '}
+              <CopyButton
+                text={JSON.stringify(toApiReport(result, shareId), null, 2)}
+                label="copiar JSON"
+                failHint="abra “ver em JSON”"
+              />
               <a href="/docs/api" className="text-accent hover:underline">usar a API</a>
             </p>
           )}
@@ -69,6 +77,10 @@ export function ReportView({ result, shareId }: { result: PassiveScanResult; sha
         </section>
       )}
 
+      <section className="mt-4">
+        <EditorCta hasFindings={findings.length > 0} />
+      </section>
+
       {shareId && result.grade && (
         <section className="mt-4">
           <BadgeEmbed shareId={shareId} grade={result.grade} />
@@ -82,6 +94,14 @@ export function ReportView({ result, shareId }: { result: PassiveScanResult; sha
       <section className="mt-4">
         <ZapApiSupporter />
       </section>
+
+      {shareId && (
+        <p className="mt-6 text-sm text-muted">
+          É o dono deste site?{' '}
+          <a href={removalMailto(shareId)} className="text-accent underline hover:no-underline">Peça a remoção do relatório</a>.
+          {' '}Tiramos do ar em até {REMOVAL_DAYS} dias.
+        </p>
+      )}
     </article>
   )
 }

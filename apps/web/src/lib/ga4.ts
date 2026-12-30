@@ -44,7 +44,7 @@ export const GA4_CSP = {
  * nova (inclusive qualquer área logada futura) fica fora do GA4 e sem banner até
  * alguém incluí-la aqui. Falha para o lado seguro.
  */
-const TRACKED_EXACT = new Set(['/', '/blog', '/mcp', '/privacidade'])
+const TRACKED_EXACT = new Set(['/', '/blog', '/docs/api', '/mcp', '/privacidade'])
 const TRACKED_PREFIX = ['/blog/', '/r/']
 
 export function isTrackedPath(pathname: string | null | undefined): boolean {

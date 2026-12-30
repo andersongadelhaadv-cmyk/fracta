@@ -33,6 +33,8 @@ export interface PassiveScanResult {
   finalUrl?: string
   /** Versão das regras. Ausente em scans antigos. */
   engine?: string
+  /** Só no scan que gerou alerta de certificado: o último scan com nota antes dele. */
+  previousScanId?: string
 }
 
 /** Erro tipado de validação SSRF — a URL foi recusada antes de qualquer fetch. */

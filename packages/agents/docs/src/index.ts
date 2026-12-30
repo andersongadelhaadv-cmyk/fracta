@@ -5,7 +5,11 @@ import { stableFindingId, SkippedCheck } from '@fracta/core'
 
 // .worktrees/.claude = git worktrees (Claude Code): re-escanear duplica achados (#40).
 const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', '.next', 'coverage', '.turbo', '__tests__', 'fracta-reports', 'benchmark-repo', '.worktrees', '.claude'])
-const LEGACY_PATTERNS = /old|legado|legacy|deprecated|backup|v1\.|_old\.|antigo/i
+// Palavra inteira: "threshold", "scaffolding" e "marigold" contêm "old" e não são legado.
+const LEGACY_PATTERNS = /(?<![\p{L}\p{N}])(?:(?:old|legad[oa]s?|legacy|deprecated|backups?|antig[oa]s?)(?!\p{L})|v1\.)/iu
+/** Separa camelCase (`setupOld.md`) para a palavra inteira ser reconhecida. */
+const isLegacyName = (path: string): boolean =>
+  LEGACY_PATTERNS.test(path.replace(/(\p{Ll})(\p{Lu})/gu, '$1_$2'))
 const MS_IN_DAY = 86_400_000
 
 // Marcadores de código reais — UPPERCASE + word-boundary, case-SENSITIVE. Antes era
@@ -115,7 +119,7 @@ export class DocsAgent implements SecurityAgent {
       })
     }
 
-    if (LEGACY_PATTERNS.test(file.relativePath)) {
+    if (isLegacyName(file.relativePath)) {
       findings.push({
         id: stableFindingId({ saas: scope.target.name, camada: this.category, rule: `doc-legacy-name:${file.relativePath}`, location: file.relativePath }),
         runId: scope.runId,
