@@ -82,3 +82,11 @@ export function preflight(methods: string): Response {
     },
   })
 }
+
+export function apiError(status: number, code: string, message: string, headers: Record<string, string> = {}): Response {
+  return Response.json({ error: { code, message } }, { status, headers: { ...API_HEADERS, ...headers } })
+}
+
+/** Sem isto o Next responde 405 vazio, sem CORS. */
+export const methodNotAllowed = (allowed: string) => () =>
+  apiError(405, 'method_not_allowed', `Método não permitido. Use ${allowed}.`, { Allow: `${allowed}, OPTIONS` })

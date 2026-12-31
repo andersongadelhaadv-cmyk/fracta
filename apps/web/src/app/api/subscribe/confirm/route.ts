@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { formatWelcomeEmail } from '@fracta/web-scan'
-import { getStore } from '@/lib/scan-store'
+import { getStore, whenFree } from '@/lib/scan-store'
 import { sendEmail } from '@/lib/mailer'
 import { actionPage } from '@/lib/action-page'
 import { SITE_URL } from '@/lib/config'
@@ -18,9 +18,17 @@ export function GET() {
 
 export async function POST(req: NextRequest) {
   const store = getStore()
-  if (!store) return actionPage({ title: 'Indisponível', message: 'Não foi possível confirmar agora. Tente de novo em alguns minutos.', status: 503 })
+  const unavailable = () => actionPage({ title: 'Indisponível', message: 'Não foi possível confirmar agora. Tente de novo em alguns minutos.', status: 503 })
+  if (!store) return unavailable()
 
-  const sub = store.confirmSubscription(new URL(req.url).searchParams.get('token') ?? '')
+  const token = new URL(req.url).searchParams.get('token') ?? ''
+  let sub: ReturnType<typeof store.confirmSubscription>
+  try {
+    sub = await whenFree(() => store.confirmSubscription(token))
+  } catch (e) {
+    console.error('[fracta-web] confirmação não gravada:', (e as Error).message)
+    return unavailable()
+  }
   if (!sub) {
     return actionPage({ title: 'Link inválido', message: 'Este link já foi usado ou venceu (ele vale 48 horas). Se precisar, peça o monitoramento de novo no relatório.', status: 404 })
   }

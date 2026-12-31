@@ -17,16 +17,18 @@ export function createNetworkResolver(opts: { servers?: string[]; timeoutMs?: nu
     if (opts.servers) dns.setServers(opts.servers)
     let timer = setTimeout(() => dns.cancel(), opts.timeoutMs ?? 5_000)
     try {
-      const pendingV6 = dns.resolve6(host).catch((): string[] => [])
-      let failure: unknown
-      const v4 = await dns.resolve4(host).catch((e: unknown): string[] => { failure = e; return [] })
+      let failure = undefined as NodeJS.ErrnoException | undefined
+      let failureV6 = failure
+      const pendingV6 = dns.resolve6(host).catch((e: NodeJS.ErrnoException): string[] => { failureV6 = e; return [] })
+      const v4 = await dns.resolve4(host).catch((e: NodeJS.ErrnoException): string[] => { failure = e; return [] })
       if (v4.length > 0) {
         // Com IPv4 em mãos, um AAAA mudo não pode segurar a análise.
         clearTimeout(timer)
         timer = setTimeout(() => dns.cancel(), 500)
       }
       const found = [...v4, ...(await pendingV6)]
-      if (found.length === 0) throw failure ?? new Error(`sem endereço para ${host}`)
+      // Sem A, quem decide é o AAAA: se ele não respondeu, o host pode existir só em IPv6.
+      if (found.length === 0) throw (failure?.code === 'ENODATA' && failureV6) || failure || new Error(`sem endereço para ${host}`)
       return found
     } finally {
       clearTimeout(timer)

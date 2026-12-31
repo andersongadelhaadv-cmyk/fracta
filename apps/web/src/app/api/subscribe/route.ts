@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { validateScanUrl, withoutSecrets, SsrfError, formatConfirmEmail } from '@fracta/web-scan'
-import { getStore } from '@/lib/scan-store'
+import { getStore, whenFree } from '@/lib/scan-store'
 import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
-import { confirmLimiter, rateLimiter, subscribeLimiter } from '@/lib/rate-limit'
-import { resolveHost } from '@/lib/resolver'
+import { confirmFull, confirmMail, rateLimiter, subscribeLimiter, takeConfirmSlot } from '@/lib/rate-limit'
+import { DNS_UNAVAILABLE_MESSAGE, isDnsUnavailable, resolveHost } from '@/lib/resolver'
 import { getClientIp, rateKey } from '@/lib/client-ip'
 import { readJsonObject } from '@/lib/read-json'
 
@@ -20,7 +20,8 @@ const CONSENT_VERSION = 'monitor-2026-12'
  * POST /api/subscribe — PEDE o monitoramento de uma URL. Só vira assinatura quando o dono
  * do e-mail confirma pelo link (double opt-in): sem isso, qualquer um inscreveria terceiros
  * e o consentimento não seria comprovável (LGPD art. 8º, §2º). A resposta é a mesma para
- * e-mail novo, já inscrito ou no limite, para não revelar quem assina.
+ * e-mail novo, já inscrito ou no limite, para não revelar quem assina; por isso o teto cheio e
+ * o envio fora do ar também são respondidos a quem não receberia e-mail.
  */
 export async function POST(req: NextRequest) {
   const client = rateKey(getClientIp(req))
@@ -43,6 +44,7 @@ export async function POST(req: NextRequest) {
   try {
     url = withoutSecrets(await validateScanUrl(rawUrl, { resolve: resolveHost }))
   } catch (e) {
+    if (isDnsUnavailable(e)) return NextResponse.json({ error: DNS_UNAVAILABLE_MESSAGE }, { status: 503, headers: { 'Retry-After': '30' } })
     return NextResponse.json(
       { error: e instanceof SsrfError ? `Recusado: ${e.message}.` : 'URL inválida.' },
       { status: 400 },
@@ -56,19 +58,37 @@ export async function POST(req: NextRequest) {
   if (!subscribeLimiter.check(client).allowed) {
     return NextResponse.json({ error: 'Muitos pedidos de monitoramento. Tente novamente em uma hora.' }, { status: 429 })
   }
+  const full = () => NextResponse.json({ error: 'Muitos pedidos de monitoramento agora. Tente mais tarde.' }, { status: 503 })
+  const failed = () => NextResponse.json({ error: 'Não foi possível enviar a confirmação. Tente novamente.' }, { status: 502 })
+  if (confirmFull()) return full()
+
+  let token: string | null = null
   try {
-    const token = store.requestSubscription(email, url, CONSENT_VERSION)
-    if (token) {
-      // Só envio de verdade gasta o teto; o pedido não confirmado é apagado em 48 h.
-      if (!confirmLimiter.check('all').allowed) {
-        return NextResponse.json({ error: 'Muitos pedidos de monitoramento agora. Tente mais tarde.' }, { status: 503 })
-      }
-      const confirmUrl = `${SITE_URL}/api/subscribe/confirm?token=${encodeURIComponent(token)}`
-      await sendEmail(email, formatConfirmEmail({ url, confirmUrl }))
+    token = await whenFree(() => store.requestSubscription(email, url, CONSENT_VERSION))
+    if (!token) return confirmMail.down ? failed() : NextResponse.json({ ok: true })
+    if (!takeConfirmSlot()) {
+      await undo(store, token)
+      return full()
     }
+    const confirmUrl = `${SITE_URL}/api/subscribe/confirm?token=${encodeURIComponent(token)}`
+    await sendEmail(email, formatConfirmEmail({ url, confirmUrl }))
+    confirmMail.down = false
+    return NextResponse.json({ ok: true })
   } catch (e) {
     console.warn('[fracta-web] pedido de monitoramento falhou:', (e as Error).message)
-    return NextResponse.json({ error: 'Não foi possível enviar a confirmação. Tente novamente.' }, { status: 502 })
+    if (token) {
+      confirmMail.down = true
+      await undo(store, token)
+    }
+    return failed()
   }
-  return NextResponse.json({ ok: true }, { status: 200 })
+}
+
+/** Sem e-mail enviado não há pedido: ele não pode contar no limite do destinatário. */
+async function undo(store: NonNullable<ReturnType<typeof getStore>>, token: string): Promise<void> {
+  try {
+    await whenFree(() => store.cancelRequest(token))
+  } catch (e) {
+    console.warn('[fracta-web] pedido não desfeito:', (e as Error).message) // vence sozinho em 48 h
+  }
 }

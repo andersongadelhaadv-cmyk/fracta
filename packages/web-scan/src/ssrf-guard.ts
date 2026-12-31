@@ -138,6 +138,13 @@ export function isBlockedIp(ip: string): boolean {
   return false // não é IP literal — hostnames são tratados via resolução
 }
 
+/** A consulta DNS não chegou a uma resposta: não prova que o host não existe. Segue sendo recusa. */
+export class DnsUnavailableError extends SsrfError {
+  readonly code = 'dns_unavailable'
+}
+
+const DNS_UNAVAILABLE = new Set(['ETIMEOUT', 'ESERVFAIL', 'EREFUSED', 'ECONNREFUSED', 'ECANCELLED', 'EAI_AGAIN'])
+
 export type AddressResolver = (host: string) => Promise<string[]>
 
 const defaultResolver: AddressResolver = async (host) => {
@@ -211,7 +218,10 @@ export async function validateScanUrl(
   let addrs: string[]
   try {
     addrs = await resolve(host)
-  } catch {
+  } catch (e) {
+    if (DNS_UNAVAILABLE.has((e as NodeJS.ErrnoException | null)?.code ?? '')) {
+      throw new DnsUnavailableError(`Não foi possível consultar o DNS agora: ${host}`)
+    }
     throw new SsrfError(`Não foi possível resolver o host: ${host}`)
   }
   if (addrs.length === 0) {

@@ -15,3 +15,21 @@ export const confirmLimiter: InMemoryRateLimiter = (g.__fractaConfirmRl ??= new 
 
 /** Pedidos de monitoramento por IP. */
 export const subscribeLimiter: InMemoryRateLimiter = (g.__fractaSubscribeRl ??= new InMemoryRateLimiter(SUBSCRIBE_LIMIT))
+
+const mail = globalThis as unknown as { __fractaConfirmFullUntil?: number; __fractaConfirmMailDown?: boolean }
+
+/** Teto cheio, sem gastar vaga: a recusa precisa valer também para quem já assina. */
+export const confirmFull = (): boolean => Date.now() < (mail.__fractaConfirmFullUntil ?? 0)
+
+/** Gasta uma vaga do teto global. `false` = não enviar. */
+export function takeConfirmSlot(): boolean {
+  const slot = confirmLimiter.check('all')
+  if (slot.remaining === 0) mail.__fractaConfirmFullUntil = Date.now() + slot.resetMs
+  return slot.allowed
+}
+
+/** O último envio de confirmação falhou? */
+export const confirmMail = {
+  get down(): boolean { return mail.__fractaConfirmMailDown ?? false },
+  set down(v: boolean) { mail.__fractaConfirmMailDown = v },
+}
