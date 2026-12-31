@@ -6,7 +6,7 @@ Este guia descreve como rodar o projeto localmente, o padrão de commits, fluxo 
 
 ## Rodando localmente
 
-Pré-requisitos: Node.js 20+ e [pnpm](https://pnpm.io) 9+.
+Pré-requisitos: Node.js 22.5+ para os testes (o estado usa `node:sqlite`; a CLI publicada roda em Node 20+) e [pnpm](https://pnpm.io) 9+.
 
 ```bash
 git clone https://github.com/andersongadelhaadv-cmyk/fracta.git
@@ -16,10 +16,12 @@ pnpm build
 pnpm test
 ```
 
-Para rodar o CLI em modo dev:
+Para rodar a CLI a partir do código:
 
 ```bash
-pnpm --filter fractascan dev -- scan ./path/to/target
+pnpm exec turbo run build --filter=fractascan
+node packages/cli/dist/index.js url https://example.com
+node packages/cli/dist/index.js scan --config configs/self.yaml --target fracta-self --no-state
 ```
 
 ## Padrão de commits
@@ -62,7 +64,8 @@ Branches saem de `master` e voltam pra `master` via PR.
 2. Escreva o código e os testes.
 3. Rode localmente:
    ```bash
-   pnpm tsc --noEmit
+   pnpm build
+   pnpm lint
    pnpm test
    ```
 4. Abra o PR seguindo o template (`.github/PULL_REQUEST_TEMPLATE.md`).
@@ -75,58 +78,60 @@ PRs sem descrição clara ou sem testes podem ser fechados pedindo ajustes.
 
 ## Como criar um novo agent
 
-Cada agent vive em `packages/agents-<nome>` e implementa a interface `IAgent` exportada por `@fracta/core`.
-
-Estrutura mínima:
+Cada agent vive em `packages/agents/<nome>` e implementa a interface `SecurityAgent`, exportada por `@fracta/core`. O `packages/agents/docs` é o exemplo mais simples: copie o `package.json` e o `tsconfig.json` dele.
 
 ```
-packages/agents-<nome>/
-├── package.json
+packages/agents/<nome>/
+├── package.json              # name: @fracta/agent-<nome>
 ├── tsconfig.json
-├── src/
-│   ├── index.ts        # exporta o agent
-│   └── agent.ts        # implementação
-└── test/
-    └── agent.test.ts   # teste mínimo
+└── src/
+    ├── index.ts              # exporta a classe do agent
+    └── __tests__/<nome>.test.ts
 ```
 
-Esqueleto do agent:
+Esqueleto (`src/index.ts`):
 
 ```ts
-import type { IAgent, ScanContext, Finding } from '@fracta/core';
+import { SkippedCheck, stableFindingId, type AgentCategory, type Finding, type ScanScope, type SecurityAgent } from '@fracta/core'
 
-export const myAgent: IAgent = {
-  name: 'my-agent',
-  description: 'O que esse agent faz, em uma linha.',
-  async scan(ctx: ScanContext): Promise<Finding[]> {
-    // sua lógica aqui
-    return [];
-  },
-};
+export class MeuAgent implements SecurityAgent {
+  name = 'MEU Agent'
+  category: AgentCategory = 'security'
+  concurrency = 1
+  timeoutMs = 15_000
+
+  async run(scope: ScanScope): Promise<Finding[]> {
+    // Sem o que precisa para rodar, pule. Nunca devolva lista vazia: ela significa "verificado e limpo".
+    if (!scope.target.repoPath) throw new SkippedCheck('sem repoPath')
+    return []
+  }
+}
 ```
 
-Teste mínimo (vitest):
+Teste mínimo (`src/__tests__/meu.test.ts`):
 
 ```ts
-import { describe, it, expect } from 'vitest';
-import { myAgent } from '../src/agent';
+import { expect, it } from 'vitest'
+import { MeuAgent } from '../index.js'
 
-describe('myAgent', () => {
-  it('retorna findings vazios quando nada é detectado', async () => {
-    const findings = await myAgent.scan({ /* mock ctx */ });
-    expect(findings).toEqual([]);
-  });
-});
+it('sem repositório, pula em vez de dizer que está limpo', async () => {
+  const scope = { target: { name: 'x', url: '', stack: [] }, depth: 'full' as const, agents: [], runId: 'r', startedAt: new Date() }
+  await expect(new MeuAgent().run(scope)).rejects.toThrow('sem repoPath')
+})
 ```
 
-Registre o agent no `packages/cli` para que apareça no `fracta scan`.
+Regras dos achados:
 
-## Code review
+- `id` vem de `stableFindingId` e não depende do número da linha (`createSnippetKeyer`), para a supressão continuar valendo.
+- Nunca inclua o valor de um segredo no achado.
+- O repositório e o site auditados são hostis: não execute nada deles.
 
-- Todo PR precisa de **pelo menos 1 aprovação** antes do merge.
-- Merge direto em `master` (sem PR) **não é permitido**.
-- O autor do PR não pode aprovar o próprio PR.
-- Use *squash & merge* para manter o histórico linear.
+Registre o agent em `packages/cli/src/index.ts` e, se fizer sentido no editor, em `packages/mcp-server/src/index.ts`.
+
+## Revisão e merge
+
+- Merge só por PR, com a CI verde e *squash & merge*. Push direto em `master` não é permitido.
+- Mudança de código passa por uma revisão independente de quem escreveu. O corpo do PR registra o resultado.
 
 ## Dúvidas?
 

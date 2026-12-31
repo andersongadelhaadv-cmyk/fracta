@@ -11,7 +11,10 @@ automático** (`scan_repo`), que confere código × política e emite achados de
 fracta.pro, cujos artefatos estão em `diagnostico-lgpd/2026-06-30/` (ROPA, TIA, plano de incidentes,
 designação de encarregado).
 
-## Material para a revisão (tudo versionado)
+> **Situação em 2026-12-31:** a revisão externa ainda não aconteceu. A pasta `diagnostico-lgpd/` não está no
+> repositório público; o dono entrega os documentos ao revisor. A frase da pergunta 1 já saiu da home.
+
+## Material para a revisão
 - `docs/lgpd-16-dimensoes-cobertura.md` — o confronto dimensão a dimensão (o que o scanner automatiza vs
   o que exige julgamento humano).
 - `diagnostico-lgpd/2026-06-30/diagnostico/relatorio-adequacao.md` — o diagnóstico das 16 dimensões (G001–G016).

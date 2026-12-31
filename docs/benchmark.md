@@ -3,6 +3,10 @@
 **Data:** 2026-07-09 · **Método:** repo plantado com gabarito conhecido, cada ferramenta rodada
 lado-a-lado, recall/precisão contados à mão. Reprodutível — o repo e os comandos estão abaixo.
 
+> **Medição histórica, da versão 0.1.20.** São 18 itens plantados por nós: serve para comparar cobertura, não
+> para estimar precisão em projetos reais. O número mais recente, 30% de 30 problemas, está em
+> [`bench/report/report.md`](../bench/report/report.md).
+
 > **Honestidade primeiro.** O Fracta **não substitui** gitleaks/semgrep — ele os **invoca** (wrap) e
 > soma uma camada que eles não têm. Este benchmark mede exatamente isso: (1) que o Fracta **não perde
 > recall** ao orquestrar os incumbentes e (2) que a camada **LGPD-nativa é a única que detecta** uma
@@ -38,9 +42,9 @@ Todos os "segredos" são **sintéticos** (aleatórios, não são credenciais rea
   aberto" abaixo.*
 - **Deps/CVE:** Fracta = `npm audit` → **3/3 pacotes**, paridade com o trivy no nível de pacote (o
   trivy enumera mais CVEs individuais do mesmo pacote; a ação — atualizar o pacote — é a mesma).
-- **LGPD (o fosso):** **5/5, e o Fracta é o único** que detecta **qualquer** item desta classe.
-  gitleaks/semgrep/trivy = **0/5**. Estruturalmente cegos: nenhum lê política×código, ROPA, operadores
-  ou Art.33. Aqui não há incumbente para "trocar" — só o Fracta faz.
+- **LGPD:** **5/5; dos quatro testados, só o Fracta** detecta itens desta classe.
+  gitleaks/semgrep/trivy = **0/5**, e nenhum deles promete isso. Estruturalmente cegos: nenhum lê política×código, ROPA, operadores
+  ou Art.33. Outras ferramentas de LGPD não foram comparadas.
 - **Honestidade (propriedade que nenhum incumbente tem):** quando o semgrep não pôde rodar (timeout no
   Windows), o Fracta reportou `SEMGREP skipped` — nunca um falso "limpo". Ausência de achado ≠ seguro.
 
