@@ -1,147 +1,12 @@
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import type {
   SecurityAgent, ScanScope, Finding, AgentCategory, ProposedFix,
 } from '@fracta/core'
-import { SkippedCheck, stableFindingId, runCommand } from '@fracta/core'
+import { SkippedCheck, stableFindingId } from '@fracta/core'
+import { defaultGitleaksScan, scanCaveats, type GitleaksFinding, type GitleaksScanner } from './gitleaks-scan.js'
 
-/**
- * Subconjunto dos campos de um achado do gitleaks que ESTE agente pode tocar.
- * Os campos `Secret` e `Match` existem no JSON do gitleaks mas NUNCA são usados
- * aqui — incluí-los em qualquer Finding recriaria o vazamento que estamos achando.
- */
-export interface GitleaksFinding {
-  RuleID?: string
-  Description?: string
-  File?: string
-  StartLine?: number
-  Commit?: string
-  Date?: string
-  Author?: string
-  // Secret / Match são deliberadamente OMITIDOS do tipo público — nunca propagados.
-}
-
-/**
- * Scanner injetável. A impl real roda o binário `gitleaks`; os testes injetam
- * um fake com dados canned (sem tocar Git/PATH).
- */
-export type GitleaksScanner = (repoPath: string, timeoutMs: number) => Promise<GitleaksFinding[]>
-
-/**
- * Decisão sobre o resultado bruto do gitleaks (lógica pura, testável).
- * - `findings` — execução válida (com ou sem vazamentos).
- * - `skip`     — gitleaks ausente: vira `SkippedCheck` honesto (nunca "limpo").
- * - `error`    — anomalia: NUNCA tratada como "limpo" (regra de honestidade).
- */
-export type GitleaksOutcome =
-  | { kind: 'findings'; findings: GitleaksFinding[] }
-  | { kind: 'skip'; reason: string }
-  | { kind: 'error'; reason: string }
-
-/**
- * Assinaturas de "binário não encontrado". No Windows com `shell:true`, um
- * binário ausente NÃO emite ENOENT — o shell resolve com code≠0 e um stderr
- * "não é reconhecido"/"not recognized" (pt-BR/en); shells POSIX usam
- * "command not found" + code 127. cmd.exe usa 9009.
- */
-function looksLikeMissingBinary(code: number | null, stderr: string): boolean {
-  if (code === 127 || code === 9009) return true
-  // Tokens robustos a mojibake do codepage do Windows (cmd.exe pt-BR converte
-  // "não é reconhecido" em "n�o � reconhecido" — só "reconhecido" sobrevive).
-  return /reconhecido|recognized|command not found|no such file|cannot find|n[ãa]o encontrad/i.test(stderr)
-}
-
-/**
- * Interpreta o resultado do gitleaks. gitleaks: 0 = limpo, 1 = vazamentos
- * ENCONTRADOS (e SEMPRE grava o relatório). Logo:
- * - code 0: limpo (relatório vazio/ausente é esperado) → findings [].
- * - code 1 + relatório com JSON: vazamentos → findings parseados.
- * - code 1 SEM relatório: contradição (não é "limpo") → error — a menos que o
- *   stderr indique binário ausente, caso em que é `skip` honesto. Era exatamente
- *   aqui que o veredito ✅ PASSOU silencioso nascia (#8).
- * - qualquer outro código: error (nunca "limpo").
- */
-export function interpretGitleaks(input: {
-  code: number | null
-  stderr: string
-  report: string | null
-}): GitleaksOutcome {
-  const { code, stderr, report } = input
-
-  if (looksLikeMissingBinary(code, stderr)) {
-    return { kind: 'skip', reason: 'gitleaks não encontrado no PATH — não foi possível escanear segredos versionados' }
-  }
-
-  const trimmed = (report ?? '').trim()
-  const parseReport = (): GitleaksFinding[] => {
-    if (!trimmed) return []
-    const parsed = JSON.parse(trimmed) as GitleaksFinding[]
-    return Array.isArray(parsed) ? parsed : []
-  }
-
-  if (code === 0) return { kind: 'findings', findings: parseReport() }
-
-  if (code === 1) {
-    if (!trimmed) {
-      return { kind: 'error', reason: 'gitleaks saiu com código 1 (vazamentos) mas não gerou relatório — resultado inconclusivo, não tratado como "limpo"' }
-    }
-    return { kind: 'findings', findings: parseReport() }
-  }
-
-  return { kind: 'error', reason: `gitleaks saiu com código inesperado (${code ?? 'null'})` }
-}
-
-/**
- * Impl real: roda `gitleaks detect` gravando o relatório JSON num arquivo temporário,
- * lê+parseia e limpa. A decisão sobre o resultado é delegada a `interpretGitleaks`
- * (pura/testada): binário ausente → SkippedCheck honesto; anomalia → erro visível.
- * NUNCA reporta "limpo" quando o scan não rodou de verdade (#8).
- */
-export const defaultGitleaksScan: GitleaksScanner = async (repoPath, timeoutMs) => {
-  const dir = await mkdtemp(join(tmpdir(), 'fracta-gitleaks-'))
-  const reportPath = join(dir, 'report.json')
-  try {
-    let code: number | null
-    let stderr = ''
-    try {
-      const result = await runCommand(
-        'gitleaks',
-        [
-          'detect',
-          '--source', repoPath,
-          '--no-banner',
-          '--report-format', 'json',
-          '--report-path', reportPath,
-        ],
-        { timeoutMs },
-      )
-      code = result.code
-      stderr = result.stderr
-    } catch (err) {
-      const e = err as NodeJS.ErrnoException
-      if (e.code === 'ENOENT') {
-        throw new SkippedCheck('gitleaks não encontrado no PATH — não foi possível escanear segredos versionados')
-      }
-      throw err // erro real de execução → status: error (visível, não falso "seguro")
-    }
-
-    // Lê o relatório (pode não existir). `null` = ausente — interpretGitleaks decide.
-    let report: string | null = null
-    try {
-      report = await readFile(reportPath, 'utf8')
-    } catch {
-      report = null
-    }
-
-    const outcome = interpretGitleaks({ code, stderr, report })
-    if (outcome.kind === 'skip') throw new SkippedCheck(outcome.reason)
-    if (outcome.kind === 'error') throw new Error(outcome.reason)
-    return outcome.findings
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-}
+export * from './gitleaks-scan.js'
 
 /**
  * Detecta SEGREDOS versionados via gitleaks + checagens de higiene (read-only).
@@ -178,10 +43,10 @@ export class SecretsAgent implements SecurityAgent {
     // o sinal honesto de "SECRETS não rodou" do #8).
     let gitleaksSkip: SkippedCheck | undefined
     try {
-      const leaks = await this.scan(repoPath, this.timeoutMs)
-      for (const leak of leaks) {
-        findings.push(this.toLeakFinding(scope, leak))
-      }
+      const out = await this.scan(repoPath, this.timeoutMs)
+      const result = Array.isArray(out) ? { findings: out } : out
+      for (const leak of result.findings) findings.push(this.toLeakFinding(scope, leak))
+      findings.push(...scanCaveats(scope, this.name, result))
     } catch (err) {
       if (err instanceof SkippedCheck) {
         gitleaksSkip = err
@@ -219,10 +84,10 @@ export class SecretsAgent implements SecurityAgent {
       category: this.category,
       camada: this.category,
       severity: 'info',
-      title: 'gitleaks ausente: segredos versionados NÃO foram escaneados',
-      description: `Não foi possível escanear segredos versionados (${motivo}). As checagens de higiene abaixo rodaram normalmente, mas a AUSÊNCIA de achado de segredo NÃO significa que o repositório está livre de segredos — instale o gitleaks para a varredura completa.`,
+      title: 'gitleaks não rodou: segredos versionados NÃO foram escaneados',
+      description: `Não foi possível escanear segredos versionados (${motivo}). As checagens de higiene abaixo rodaram normalmente, mas a AUSÊNCIA de achado de segredo NÃO significa que o repositório está livre de segredos — resolva o motivo acima e rode de novo.`,
       evidence: motivo,
-      recommendation: 'Instale o gitleaks (https://github.com/gitleaks/gitleaks) e rode o scan novamente para cobrir segredos versionados no histórico Git.',
+      recommendation: 'Resolva o motivo indicado (se for o caso, instale o gitleaks: https://github.com/gitleaks/gitleaks) e rode o scan novamente.',
       createdAt: new Date(),
     }
   }

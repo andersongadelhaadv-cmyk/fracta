@@ -12,6 +12,8 @@ export interface RunCommandOptions {
   timeoutMs?: number
   /** Texto a enviar no stdin do processo (ex.: para ferramentas que leem stdin). */
   input?: string
+  /** Somadas às do processo; `undefined` remove a variável do comando. */
+  env?: NodeJS.ProcessEnv
 }
 
 export type CommandRunner = (
@@ -38,6 +40,7 @@ export const runCommand: CommandRunner = (command, args, opts = {}) => {
     }
     const child = spawn(spec.file, spec.args, {
       cwd: opts.cwd,
+      env: { ...process.env, ...opts.env },
       windowsVerbatimArguments: spec.windowsVerbatimArguments,
     })
 

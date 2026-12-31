@@ -38,7 +38,7 @@ function effectiveReferrerPolicy(value: string): string | undefined {
  * CDN/hosting providers that set the `server` header automatically.
  * The user cannot remove these at the origin — must inform them instead.
  */
-const KNOWN_CDN_SERVERS = ['cloudflare', 'vercel', 'fastly', 'akamai', 'netlify', 'awselb', 'amazon', 'nginx/']
+const KNOWN_CDN_SERVERS = ['cloudflare', 'vercel', 'fastly', 'akamai', 'netlify', 'awselb', 'amazon']
 
 function isKnownCdn(serverValue: string): boolean {
   const lower = serverValue.toLowerCase()
@@ -156,6 +156,10 @@ function serverHeaderRec(serverValue: string, stack: StackType[]): string {
       `É controlado pela infraestrutura (Cloudflare, Vercel, etc.). ` +
       `Considere configurar regras de transformação de headers no painel do seu CDN para ocultar ou substituir o valor, se necessário.`
     )
+  }
+
+  if (serverValue.toLowerCase().includes('nginx/')) {
+    return 'Para esconder a versão, use `server_tokens off;` no `nginx.conf` e recarregue o nginx.'
   }
 
   const has = (s: string) => stack.some(t => t.toLowerCase() === s)
@@ -387,7 +391,7 @@ export class HeadersAgent implements SecurityAgent {
         versioned ? 'Server header expõe a versão do servidor: server' : 'Server header presente (informativo): server',
         versioned
           ? 'O header `server` revela a versão do servidor web (facilita fingerprinting de vulnerabilidades conhecidas).'
-          : 'Header `server` presente, sem versão exposta — informativo e não-acionável (definido por CDN/proxy, não removível na origem).',
+          : 'Header `server` presente, sem versão exposta — informativo: não desconta nota.',
         serverHeaderRec(v, target.stack ?? []),
         { evidence: `server: ${v}` },
       ))

@@ -8,14 +8,13 @@
  * Regras (para não virar spam):
  * - Só nas saídas de valor entregue (scan concluído / relatório), NUNCA em erro,
  *   validação ("informe url") ou saída JSON (get_findings) — texto quebraria o parse.
- * - Uma linha de valor (grátis/OSS + upsell on-topic: "monitore a cada deploy")
- *   + uma linha de cross-sell leve (mesma casa do zap-api).
+ * - Uma linha só, sobre o próprio Fracta. O monitor do site é SEMANAL e avisa por e-mail
+ *   quando a segurança piora: não prometer nada além disso. Sem anúncio de outro produto.
  * - `?ref=*` distinto por superfície → dá pra medir de onde vem a conversão.
  */
 export const MCP_FOOTER =
   '\n\n—\n' +
-  'Fracta é grátis e open-source · [monitore isto a cada deploy](https://fracta.pro?ref=mcp&utm_source=fracta-mcp&utm_medium=mcp&utm_campaign=footer) (badge + regressão contínua).\n' +
-  'Da PreviusIA — também fazemos o [zap-api.tech](https://zap-api.tech?ref=fracta-mcp&utm_source=fracta-mcp&utm_medium=mcp&utm_campaign=crosssell): API de WhatsApp pra devs, segura por padrão.'
+  'Fracta é grátis e open-source · [receba um e-mail se a segurança do seu site piorar](https://fracta.pro?ref=mcp&utm_source=fracta-mcp&utm_medium=mcp&utm_campaign=footer) (verificação semanal).'
 
 /**
  * Rodapé de conversão respeitando `FRACTA_NO_PROMO` — defina a var (qualquer valor
