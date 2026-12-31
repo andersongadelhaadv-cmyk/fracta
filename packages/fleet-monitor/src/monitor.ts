@@ -87,6 +87,17 @@ export function baselineNotices(results: DomainResult[], baseline: Baseline): st
   })
 }
 
+/**
+ * Alvos cuja referência foi refeita para uma nota MENOR. Não dá para afirmar piora (a régua mudou),
+ * mas a nota antiga some do baseline nesta rodada: é a única chance de avisar.
+ */
+export function loweredByRebase(results: DomainResult[], baseline: Baseline): DomainResult[] {
+  return results.filter((r) => {
+    const base = baseline[r.domain]
+    return compare(r, base) === 'rebase' && RANK[r.grade!] < RANK[base.grade!]
+  })
+}
+
 export function resultsToBaseline(results: DomainResult[]): Baseline {
   return Object.fromEntries(results.map((r) => [r.domain, toEntry(r)]))
 }
