@@ -1,54 +1,39 @@
-/**
- * Demo animada (SVG inline, self-contained → passa no CSP; sem JS).
- * EXEMPLO baseado em `npx fractascan verify https://fracta.pro` de 06/07/2026. O site e o
- * comando mudaram desde então: não apresente como a saída atual. Respeita `prefers-reduced-motion`.
- */
-const CSS = `
-.td-l{opacity:0}
-.td-1{animation:td1 15s infinite}
-.td-2{animation:td2 15s infinite}
-.td-3{animation:td3 15s infinite}
-.td-4{animation:td4 15s infinite}
-@keyframes td1{0%,3%{opacity:0}6%,88%{opacity:1}94%,100%{opacity:0}}
-@keyframes td2{0%,20%{opacity:0}24%,88%{opacity:1}94%,100%{opacity:0}}
-@keyframes td3{0%,34%{opacity:0}38%,88%{opacity:1}94%,100%{opacity:0}}
-@keyframes td4{0%,46%{opacity:0}50%,88%{opacity:1}94%,100%{opacity:0}}
-.td-cur{animation:tdblink 1.1s steps(1) infinite}
-@keyframes tdblink{0%,50%{opacity:1}51%,100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.td-l{opacity:1}.td-1,.td-2,.td-3,.td-4{animation:none}.td-cur{opacity:1;animation:none}}
-`
+import { Tokens } from './Tokens'
+import { CLI_DEMO, CLI_DEMO_COMMAND } from '@/lib/sample-report'
 
+const COLOR: Record<string, string> = {
+  ALTO: 'var(--sev-high)', MÉDIO: 'var(--sev-medium)', BAIXO: 'var(--sev-low)', INFO: 'var(--sev-info)',
+}
+
+/**
+ * Trecho REAL da saída do CLI (`lib/sample-report.ts`; o teste confere contra o formatador do
+ * CLI). Texto em HTML, e não imagem: quebra linha no celular e pode ser selecionado.
+ */
 export function TerminalDemo() {
   return (
-    <svg
-      viewBox="0 0 720 236"
-      role="img"
-      aria-label="Exemplo de terminal: npx fractascan verify https://fracta.pro — nenhum tracker disparou antes do consentimento"
-      className="w-full max-w-2xl"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <rect x="1" y="1" width="718" height="234" rx="10" fill="#0b0d10" stroke="#1e2531" />
-      {/* barra de título */}
-      <circle cx="26" cy="24" r="5" fill="#2b3340" />
-      <circle cx="46" cy="24" r="5" fill="#2b3340" />
-      <circle cx="66" cy="24" r="5" fill="#2b3340" />
-      <text x="360" y="28" textAnchor="middle" fontFamily="ui-monospace, Menlo, monospace" fontSize="12" fill="#5b6472">fracta — terminal</text>
-      <line x1="1" y1="44" x2="719" y2="44" stroke="#1e2531" />
-      {/* linhas */}
-      <g fontFamily="ui-monospace, 'SFMono-Regular', Menlo, monospace" fontSize="14">
-        <text className="td-l td-1" x="24" y="82" fill="#d1d5db">
-          <tspan fill="#5eead4">$</tspan> npx fractascan verify https://fracta.pro
-        </text>
-        <text className="td-l td-2" x="24" y="116" fill="#8b93a1">Verificação em runtime de https://fracta.pro/</text>
-        <text className="td-l td-3" x="24" y="148" fill="#d1d5db">
-          <tspan fill="#34d399">✓</tspan> nenhum tracker disparou antes do consentimento
-        </text>
-        <text className="td-l td-4" x="24" y="180" fill="#8b93a1">CMP: não detectado</text>
-        {/* prompt final + cursor piscando */}
-        <text x="24" y="214" fill="#5eead4">$</text>
-        <rect className="td-cur" x="40" y="202" width="9" height="16" fill="#5eead4" />
-      </g>
-    </svg>
+    <figure className="max-w-2xl">
+      <div className="overflow-hidden rounded-md border border-border-strong bg-surface">
+        <div className="flex items-center gap-1.5 border-b border-border px-4 py-3" aria-hidden>
+          {[0, 1, 2].map((i) => <span key={i} className="h-2.5 w-2.5 rounded-full bg-border-strong" />)}
+        </div>
+        <div className="space-y-2 p-4 font-mono text-[13px] leading-relaxed sm:p-5 sm:text-sm">
+          <p className="break-words text-text"><span className="text-accent" aria-hidden>$ </span><Tokens text={CLI_DEMO_COMMAND} /></p>
+          <p className="pt-1 text-muted">{CLI_DEMO.header}</p>
+          <p className="font-semibold text-text">{CLI_DEMO.grade}</p>
+          <ul className="space-y-1.5 pt-1">
+            {CLI_DEMO.findings.map(([level, title]) => (
+              <li key={title} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[5rem_minmax(0,1fr)]">
+                <span style={{ color: COLOR[level] }}>{level}</span>
+                <span className="break-words text-text"><Tokens text={title} /></span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <figcaption className="mt-3 text-[13px] leading-relaxed text-muted">
+        Saída do CLI 0.5.0 para example.com, um site público de demonstração, com a análise feita em 30/12/2026. Resumida: o
+        comando também mostra a correção de cada item. O resultado muda conforme o site e a versão.
+      </figcaption>
+    </figure>
   )
 }

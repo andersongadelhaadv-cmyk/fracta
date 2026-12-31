@@ -127,6 +127,17 @@ describe('LGPD-lite: só afirma o que verificou', () => {
     expect(f.id).toBe(checkLgpdLite('<p>oi</p>', [], 'demo', 'r')[0].id)
     expect(checkLgpdLite(SPA + 'texto '.repeat(60), [], 'demo', 'r')[0].severity).toBe('low')
   })
+  it('página estática curta com script (example.com): não afirma que é montada por JavaScript', () => {
+    const page = '<body><div><h1>Example Domain</h1><p>This domain is for use in examples.</p></div><script src="/x.js"></script></body>'
+    const [f] = checkLgpdLite(page, [], 'demo', 'r')
+    expect(f.title).toContain('pouco texto')
+    expect(f.description).toContain('pode ser montado por JavaScript')
+    expect(f.description).not.toContain('contêiner vazio')
+    const [spa] = checkLgpdLite(SPA, [], 'demo', 'r')
+    expect(spa.description).toContain('contêiner vazio')
+    expect(spa.id).toBe(f.id)
+    expect(checkLgpdLite('<div data-id="root"></div><script src="/x.js"></script>', [], 'demo', 'r')[0].description).not.toContain('contêiner vazio')
+  })
   it('não atribui regra de cookies ao art. 8º e cita legítimo interesse', () => {
     const f = checkLgpdLite('<script src="https://www.googletagmanager.com/gtag/js"></script> privacidade', ['_ga=1'], 'demo', 'r')
     expect(f).toHaveLength(2)

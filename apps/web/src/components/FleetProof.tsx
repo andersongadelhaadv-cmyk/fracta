@@ -1,14 +1,14 @@
 import Link from 'next/link'
 import type { ScanGrade } from '@fracta/web-scan'
 import { gradeColor } from '@/lib/grade-ui'
+import { chipStyle } from '@/lib/severity'
 import type { FleetEntry } from '@/lib/fleet'
 
 function GradeChip({ grade }: { grade: ScanGrade }) {
-  const c = gradeColor(grade)
   return (
     <span
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded font-mono text-lg font-semibold"
-      style={{ color: c, border: `1px solid ${c}55`, background: `${c}12` }}
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded font-mono text-lg font-semibold"
+      style={chipStyle(gradeColor(grade))}
     >
       {grade}
     </span>
@@ -16,22 +16,22 @@ function GradeChip({ grade }: { grade: ScanGrade }) {
 }
 
 /**
- * Prova social HONESTA: a nota do scan mais recente de cada SaaS da PreviusIA, com link
- * para o relatório real. Lida do store a cada render: nota fixa no código envelhece e o
- * link quebra quando o relatório expira. Sem nenhuma nota vigente, não há prova a mostrar.
+ * Notas da própria casa, apresentadas como tal: o scan mais recente de cada site da PreviusIA,
+ * com link para o relatório real. Lida do store a cada render: nota fixa no código envelhece e
+ * o link quebra quando o relatório expira. Sem nenhuma nota vigente, não há seção.
  */
 export function FleetProof({ fleet }: { fleet: FleetEntry[] }) {
   if (fleet.length === 0) return null
   return (
     <section className="border-b border-border">
-      <div className="mx-auto max-w-content px-5 py-14">
-        <p className="font-mono text-xs uppercase tracking-wide text-accent">a prova</p>
-        <h2 className="mt-3 max-w-2xl text-2xl font-semibold tracking-tight text-text sm:text-3xl">
-          Não confie na nossa palavra.<br className="hidden sm:block" /> Veja as notas que demos à nossa própria frota.
+      <div className="mx-auto max-w-content px-5 py-16">
+        <p className="font-mono text-xs uppercase tracking-wide text-accent">notas da casa</p>
+        <h2 className="mt-3 max-w-2xl text-balance text-2xl font-semibold tracking-tight text-text sm:text-3xl">
+          Começamos pelos nossos próprios sites.
         </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-          Antes de avaliar o seu, o Fracta audita os SaaS que a PreviusIA opera. Estas são notas <span className="text-text">reais</span>,
-          geradas por este mesmo scanner — clique e veja o relatório completo. Depois, rode no seu site.
+        <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted">
+          Os sites abaixo são todos da <span className="text-text">PreviusIA</span>, a empresa que faz o Fracta: não são
+          clientes nem avaliação independente. As notas saem deste mesmo scanner. Abra e confira o relatório.
         </p>
 
         <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -43,15 +43,15 @@ export function FleetProof({ fleet }: { fleet: FleetEntry[] }) {
             >
               <GradeChip grade={s.grade} />
               <span className="min-w-0 flex-1">
-                <span className="block font-mono text-sm font-medium text-text">{s.name}</span>
-                <span className="block truncate font-mono text-xs text-faint">{s.domain}</span>
+                <span className="block font-medium text-text">{s.name}</span>
+                <span className="block truncate font-mono text-[13px] text-muted">{s.domain}</span>
               </span>
-              <span className="font-mono text-xs text-faint transition-colors group-hover:text-accent">ver →</span>
+              <span className="shrink-0 text-[13px] text-muted transition-colors group-hover:text-accent">ver relatório →</span>
             </Link>
           ))}
         </div>
 
-        <p className="mt-6 font-mono text-xs text-faint">
+        <p className="mt-6 text-sm text-faint">
           Cada nota é a da análise mais recente. Site sem análise nos últimos 90 dias fica fora da lista.
         </p>
       </div>

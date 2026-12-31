@@ -9,6 +9,13 @@ const CONFIRM_TTL_MS = 2 * DAY_MS
 /** Pedidos de assinatura por destinatário em 24h: ninguém enche a caixa de terceiro. */
 const MAX_REQUESTS_PER_EMAIL = 3
 const EMAIL_RETENTION_MS = 365 * DAY_MS
+/**
+ * O SQLite daqui é síncrono: esperar o lock de outro processo (backup, deploy) para o site
+ * INTEIRO. Quem não pode perder a escrita tenta de novo sem bloquear (`whenFree`, no apps/web).
+ */
+const BUSY_TIMEOUT_MS = 50
+/** Com o banco travado, as métricas param de tentar por este tempo. */
+const METRICS_PAUSE_MS = 1_000
 
 // node:sqlite é builtin recente (Node >= 22.5); carregado via require em runtime
 // para escapar da análise estática do bundler (vite/vitest), igual ao @fracta/store.
@@ -32,13 +39,14 @@ export class SqliteScanStore {
   private readonly db: DatabaseSyncType
   private readonly retentionMs: number
   private lastPurge = 0
+  private metricsPausedUntil = 0
   constructor(path = './fracta-web.db', opts: { retentionDays?: number } = {}) {
     const { DatabaseSync } = loadSqlite()
     this.db = new DatabaseSync(path)
     if (path !== ':memory:') {
       try { this.db.exec('PRAGMA journal_mode = WAL') } catch { /* fs read-only: segue sem WAL */ }
     }
-    this.db.exec('PRAGMA busy_timeout = 5000') // outro processo (backup, deploy) pode segurar o lock
+    this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS scan (
         share_id TEXT PRIMARY KEY, url TEXT NOT NULL, scanned_at_ms INTEGER NOT NULL, result_json TEXT NOT NULL
@@ -83,6 +91,19 @@ export class SqliteScanStore {
       this.db.prepare('DELETE FROM consent WHERE confirmed_at_ms IS NULL AND requested_at_ms < ?').run(now - CONFIRM_TTL_MS)
     } catch (e) {
       console.warn('[scan-store] expurgo falhou:', (e as Error).message)
+    }
+  }
+
+  /** Tudo ou nada: lock ou SIGTERM no meio não deixa o estado pela metade. */
+  private transaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const out = fn()
+      this.db.exec('COMMIT')
+      return out
+    } catch (e) {
+      try { this.db.exec('ROLLBACK') } catch { /* o SQLite já desfez */ }
+      throw e
     }
   }
 
@@ -158,6 +179,7 @@ export class SqliteScanStore {
    * identidade: zero IP, cookie ou fingerprint. Honra a promessa "sem perfilamento".
    */
   bump(name: string, opts: { now?: () => number } = {}): void {
+    if (Date.now() < this.metricsPausedUntil) return
     const at = (opts.now ?? Date.now)()
     const day = new Date(at).toISOString().slice(0, 10) // YYYY-MM-DD (UTC)
     try {
@@ -165,6 +187,7 @@ export class SqliteScanStore {
         'INSERT INTO metric (name, day, count) VALUES (?, ?, 1) ON CONFLICT(name, day) DO UPDATE SET count = count + 1',
       ).run(name, day)
     } catch (e) {
+      this.metricsPausedUntil = Date.now() + METRICS_PAUSE_MS
       console.warn('[scan-store] métrica perdida:', (e as Error).message) // contador nunca derruba página
     }
   }
@@ -219,6 +242,11 @@ export class SqliteScanStore {
    * o clique no e-mail. `null` = não enviar: já assina, ou o destinatário atingiu o limite.
    */
   requestSubscription(email: string, url: string, version: string, opts: { now?: () => number; genToken?: () => string } = {}): string | null {
+    // Transação: com o banco travado, quem já assina recebe o mesmo erro que os outros.
+    return this.transaction(() => this.request(email, url, version, opts))
+  }
+
+  private request(email: string, url: string, version: string, opts: { now?: () => number; genToken?: () => string }): string | null {
     const at = (opts.now ?? Date.now)()
     const active = this.db.prepare('SELECT 1 FROM subscription WHERE email = ? AND url = ? AND active = 1').get(email, url)
     const recent = this.db.prepare('SELECT COUNT(*) AS c FROM consent WHERE email = ? AND requested_at_ms > ?')
@@ -230,8 +258,17 @@ export class SqliteScanStore {
     return token
   }
 
+  /** Desfaz um pedido cujo e-mail não saiu, para não gastar a cota do destinatário. */
+  cancelRequest(token: string): void {
+    this.db.prepare('DELETE FROM consent WHERE token = ? AND confirmed_at_ms IS NULL').run(token)
+  }
+
   /** Confirma o pedido (1 uso, 48h) e ativa a assinatura. `null` = link inválido, usado ou vencido. */
   confirmSubscription(token: string, opts: { now?: () => number } = {}): { email: string; url: string; unsubToken: string } | null {
+    return this.transaction(() => this.confirm(token, opts))
+  }
+
+  private confirm(token: string, opts: { now?: () => number }): { email: string; url: string; unsubToken: string } | null {
     const at = (opts.now ?? Date.now)()
     const row = this.db.prepare(
       'UPDATE consent SET confirmed_at_ms = ? WHERE token = ? AND confirmed_at_ms IS NULL AND requested_at_ms > ? RETURNING email, url',
@@ -267,11 +304,13 @@ export class SqliteScanStore {
 
   /** Opt-out: APAGA a assinatura e o consentimento (não guarda e-mail de quem saiu). */
   unsubscribe(token: string): boolean {
-    const row = this.db.prepare('DELETE FROM subscription WHERE unsub_token = ? RETURNING email, url')
-      .get(token) as { email: string; url: string } | undefined
-    if (!row) return false
-    this.db.prepare('DELETE FROM consent WHERE email = ? AND url = ?').run(row.email, row.url)
-    return true
+    return this.transaction(() => {
+      const row = this.db.prepare('DELETE FROM subscription WHERE unsub_token = ? RETURNING email, url')
+        .get(token) as { email: string; url: string } | undefined
+      if (!row) return false
+      this.db.prepare('DELETE FROM consent WHERE email = ? AND url = ?').run(row.email, row.url)
+      return true
+    })
   }
 
   /** Assinaturas ATIVAS — o input do job de monitoramento. */

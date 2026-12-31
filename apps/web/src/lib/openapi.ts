@@ -12,9 +12,10 @@ const quota = {
 }
 const wait = { 'Retry-After': header('Segundos até tentar de novo') }
 /** Todos os códigos de erro. O tipo garante que nenhum de ScanErrorCode fique de fora. */
-const CODES: Record<ScanErrorCode | 'not_found', true> = {
+const CODES: Record<ScanErrorCode | 'not_found' | 'method_not_allowed', true> = {
   invalid_body: true, missing_url: true, url_too_long: true, invalid_url: true, url_refused: true, not_found: true,
   rate_limited: true, target_rate_limited: true, internal_error: true, scan_failed: true, busy: true,
+  dns_unavailable: true, method_not_allowed: true,
 }
 const nullable = (type: string) => ({ type: [type, 'null'] })
 
@@ -40,7 +41,8 @@ export const openapi = {
           429: { ...error('Limite de uso atingido'), headers: { ...quota, ...wait } },
           500: error('Erro interno'),
           502: { ...error('A análise falhou'), headers: quota },
-          503: { ...error('Servidor ocupado'), headers: { ...quota, ...wait } },
+          405: error('Método não permitido'),
+          503: { ...error('Servidor ocupado (`busy`) ou DNS sem resposta (`dns_unavailable`)'), headers: { ...quota, ...wait } },
         },
       },
     },
@@ -49,7 +51,7 @@ export const openapi = {
         operationId: 'getReport',
         summary: 'Lê um relatório já feito',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Relatório', content: json(ref('Report')) }, 404: error('Não existe ou expirou'), 500: error('Erro interno') },
+        responses: { 200: { description: 'Relatório', content: json(ref('Report')) }, 404: error('Não existe ou expirou'), 405: error('Método não permitido'), 500: error('Erro interno') },
       },
     },
   },

@@ -31,15 +31,15 @@ export default function BlogIndex() {
   const posts = getAllPosts()
 
   return (
-    <main className="relative min-h-screen">
+    <>
       <Header />
-
+      <main id="conteudo" tabIndex={-1} className="min-h-[60vh]">
       {/* cabeçalho da seção */}
       <section className="relative overflow-hidden border-b border-border">
         <div className="grid-backdrop pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative mx-auto max-w-content px-5 py-16">
-          <p className="font-mono text-xs uppercase tracking-wide text-accent">blog · segurança &amp; LGPD</p>
-          <h1 className="mt-4 max-w-2xl text-4xl font-semibold leading-[1.1] tracking-tight text-text sm:text-5xl">
+          <p className="font-mono text-[13px] uppercase tracking-wide text-accent">blog · segurança &amp; LGPD</p>
+          <h1 className="mt-4 max-w-2xl text-balance text-3xl font-semibold leading-[1.1] tracking-tight text-text sm:text-5xl">
             O que medir, o que arrumar e por quê.
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
@@ -60,9 +60,9 @@ export default function BlogIndex() {
                 <li key={post.slug}>
                   <Link
                     href={`/blog/${post.slug}`}
-                    className="group flex h-full flex-col rounded-md border border-border bg-surface p-6 transition-colors hover:border-accent/50"
+                    className="group flex h-full flex-col rounded-md border border-border bg-surface p-6 transition-colors hover:border-[var(--accent-line)]"
                   >
-                    <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-wide text-faint">
+                    <div className="flex items-center gap-3 font-mono text-[13px] uppercase tracking-wide text-faint">
                       <span>{fmtDate(post.date)}</span>
                       <span aria-hidden>·</span>
                       <span>{post.readingMinutes} min</span>
@@ -70,11 +70,11 @@ export default function BlogIndex() {
                     <h2 className="mt-3 text-xl font-semibold leading-snug text-text group-hover:text-accent">
                       {post.title}
                     </h2>
-                    <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">{post.description}</p>
+                    <p className="mt-2 flex-1 text-[15px] leading-relaxed text-muted">{post.description}</p>
                     {post.tags.length > 0 && (
                       <div className="mt-4 flex flex-wrap gap-2">
                         {post.tags.slice(0, 3).map((tag) => (
-                          <span key={tag} className="rounded border border-border px-2 py-0.5 font-mono text-[10px] text-muted">
+                          <span key={tag} className="rounded border border-border px-2 py-0.5 font-mono text-[13px] text-muted">
                             {tag}
                           </span>
                         ))}
@@ -87,8 +87,8 @@ export default function BlogIndex() {
           )}
         </div>
       </section>
-
+      </main>
       <Footer />
-    </main>
+    </>
   )
 }

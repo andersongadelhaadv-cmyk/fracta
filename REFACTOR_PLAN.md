@@ -1,5 +1,9 @@
 # REFACTOR_PLAN.md — Fracta → Robustez
 
+> **Histórico: plano concluído.** Descreve o ponto de partida, não o sistema de hoje. SQLite, `CheckResult`,
+> ids determinísticos, agentes de repositório e a borda LLM já existem. Para o estado atual, veja o
+> [README](README.md).
+
 > Plano curto e ordenado. Registra **o que muda e em que ordem**, respeitando as 6 regras
 > inegociáveis do guia. Execução é incremental: um agente por vez, validável isoladamente.
 > **Nada grande sem antes estar aqui.**

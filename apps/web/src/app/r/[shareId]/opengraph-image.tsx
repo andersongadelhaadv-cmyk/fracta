@@ -11,7 +11,7 @@ export const contentType = 'image/png'
 const GRADE_HEX: Record<string, string> = {
   A: '#34d399', B: '#a3e635', C: '#facc15', D: '#fb923c', E: '#f87171', F: '#ef4444',
 }
-const NA = '#5b636b'
+const NA = '#8b9299'
 
 function hostOf(url: string): string {
   try {
@@ -92,14 +92,14 @@ export default async function Image({ params }: { params: Promise<{ shareId: str
 
           <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
             <div style={{ display: 'flex', fontSize: 26, color: '#3ad6cf', letterSpacing: 3 }}>
-              RELATÓRIO PASSIVO · FRACTA.PRO
+              RELATÓRIO DE SEGURANÇA E LGPD
             </div>
             <div style={{ display: 'flex', fontSize: hostSize, fontWeight: 700, color: '#e7e9ec', marginTop: 18 }}>
               {host}
             </div>
             <div style={{ display: 'flex', fontSize: 44, fontWeight: 600, color, marginTop: 10 }}>{label}</div>
             <div style={{ display: 'flex', fontSize: 26, color: '#8b9299', marginTop: 26 }}>
-              headers · TLS · cookies · LGPD — detecção determinística
+              conexão segura · cookies · e-mail · sinais de LGPD
             </div>
           </div>
         </div>
@@ -110,7 +110,7 @@ export default async function Image({ params }: { params: Promise<{ shareId: str
             <span style={{ color: '#e7e9ec' }}>Fracta</span>
             <span style={{ color: '#3ad6cf' }}>.</span>
           </div>
-          <div style={{ display: 'flex', fontSize: 24, color: '#5b636b' }}>rode no seu site, sem cadastro</div>
+          <div style={{ display: 'flex', fontSize: 26, color: '#8b9299' }}>analise o seu site grátis em fracta.pro</div>
         </div>
       </div>
     ),

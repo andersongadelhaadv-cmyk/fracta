@@ -2,17 +2,39 @@ import type { NextRequest } from 'next/server'
 import { runMonitor, formatAlertEmail, PassiveScanner, type ScanDiff } from '@fracta/web-scan'
 import { hasBearer } from '@/lib/bearer'
 import { resolveHost } from '@/lib/resolver'
-import { getStore } from '@/lib/scan-store'
+import { getStore, whenFree } from '@/lib/scan-store'
 import { emailEnabled, sendEmail } from '@/lib/mailer'
 import { SITE_URL } from '@/lib/config'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+/** Espera pela rodada antes de responder: abaixo dos 30 s em que o nginx desiste. */
+const WAIT_MS = 20_000
+/** Escrita do monitor: roda em segundo plano, então pode esperar bastante o banco destravar. */
+const WRITE_WAIT_MS = 60_000
+
+type Store = NonNullable<ReturnType<typeof getStore>>
+interface Run {
+  dryRun: boolean
+  checked: number
+  regressed: number
+  sent: number
+  /** Só o id da assinatura: a resposta pode ir para o log PÚBLICO do GitHub Actions. */
+  failed: number[]
+  /** Alguma URL não pôde ser processada (ex.: banco travado). */
+  broken: boolean
+  done: Promise<void>
+}
+
+// Trava de execução única: enquanto houver rodada, um novo disparo só acompanha a que já corre.
+const g = globalThis as unknown as { __fractaMonitorRun?: Run }
+
 /**
  * POST /api/monitor/run — o job de monitoramento (disparado pelo cron do GitHub Actions).
  * Re-escaneia cada assinatura ativa, compara com o último scan e ALERTA por e-mail só em
- * regressão real. PRIVADO: `Authorization: Bearer <MONITOR_TOKEN>` (404 se o token faltar).
+ * regressão real. A rodada segue em segundo plano; se passar de 20 s, a resposta é 200 com
+ * `running: true` e os contadores até ali. PRIVADO: `Authorization: Bearer <MONITOR_TOKEN>` (404 se o token faltar).
  *
  * Dry-run por PADRÃO: sem `MONITOR_DRY_RUN=0` + `RESEND_API_KEY` + `MONITOR_FROM`, só conta.
  */
@@ -45,37 +67,61 @@ export async function POST(req: NextRequest) {
   const store = getStore()
   if (!store) return Response.json({ ok: false, store: 'down' }, { status: 503 })
 
-  const subs = store.listActiveSubscriptions()
-  const scanner = new PassiveScanner({ resolve: resolveHost })
-  const dryRun = !emailEnabled()
-  let sent = 0
-  // Só o id da assinatura: esta resposta é impressa no log PÚBLICO do GitHub Actions.
-  const failed: number[] = []
+  const run = (g.__fractaMonitorRun ??= start(store))
+  let timer: NodeJS.Timeout | undefined
+  const running = await Promise.race([
+    run.done.then(() => false),
+    new Promise<true>((r) => { timer = setTimeout(() => r(true), WAIT_MS) }),
+  ])
+  clearTimeout(timer)
 
-  const alerts = await runMonitor({
-    listActive: () => subs,
+  const { dryRun, checked, regressed, sent, failed, broken } = run
+  const ok = failed.length === 0 && !broken
+  return Response.json(
+    { ok, ...(running ? { running } : {}), dryRun, checked, regressed, sent, failed },
+    { status: ok || running ? 200 : 502 }, // o workflow fica vermelho quando um alerta não sai
+  )
+}
+
+function start(store: Store): Run {
+  const run: Run = { dryRun: !emailEnabled(), checked: 0, regressed: 0, sent: 0, failed: [], broken: false, done: Promise.resolve() }
+  run.done = execute(store, run)
+    .catch((e) => {
+      run.broken = true
+      console.error('[monitor] rodada incompleta:', (e as Error).message)
+    })
+    .finally(() => {
+      g.__fractaMonitorRun = undefined
+      const { dryRun, checked, regressed, sent, failed } = run
+      console.log('[monitor] rodada encerrada:', JSON.stringify({ dryRun, checked, regressed, sent, failed: failed.length }))
+    })
+  return run
+}
+
+async function execute(store: Store, run: Run): Promise<void> {
+  const scanner = new PassiveScanner({ resolve: resolveHost })
+  await runMonitor({
+    listActive: () => store.listActiveSubscriptions(),
     getLastScan: (_url, sub) => store.getReference(sub),
     scan: (url) => scanner.scan(url),
-    saveScan: (r) => store.save(r),
-    markNotified: (id, sid) => store.markNotified(id, sid),
-    notify: async (a) => {
+    saveScan: (r) => whenFree(() => store.save(r), WRITE_WAIT_MS),
+    markNotified: (id, sid) => whenFree(() => store.markNotified(id, sid), WRITE_WAIT_MS),
+    onChecked: (subscriptions, regressed) => { run.checked += subscriptions; run.regressed += regressed },
+    notify: async ({ subscription: sub, diff, shareId }) => {
+      // A rodada pode durar minutos: quem cancelou nesse meio-tempo não recebe mais nada.
+      if (!store.listActiveSubscriptions().some((s) => s.id === sub.id)) return false
       store.bump('monitor_alert')
-      if (dryRun) return false // não entregue: a regressão continua valendo na próxima rodada
-      const unsubUrl = `${SITE_URL}/api/unsubscribe?token=${encodeURIComponent(a.subscription.unsubToken)}`
+      if (run.dryRun) return false // não entregue: a regressão continua valendo na próxima rodada
+      const unsubUrl = `${SITE_URL}/api/unsubscribe?token=${encodeURIComponent(sub.unsubToken)}`
       try {
-        await sendEmail(a.subscription.email, formatAlertEmail(a.diff, { reportUrl: `${SITE_URL}/r/${a.shareId}`, unsubUrl }), { unsubUrl })
-        sent++
+        await sendEmail(sub.email, formatAlertEmail(diff, { reportUrl: `${SITE_URL}/r/${shareId}`, unsubUrl }), { unsubUrl })
+        run.sent++
         return true
       } catch (e) {
-        console.warn(`[monitor] alerta da assinatura ${a.subscription.id} não enviado:`, (e as Error).message)
-        failed.push(a.subscription.id)
+        console.warn(`[monitor] alerta da assinatura ${sub.id} não enviado:`, (e as Error).message)
+        run.failed.push(sub.id)
         return false
       }
     },
   })
-
-  return Response.json(
-    { ok: failed.length === 0, dryRun, checked: subs.length, regressed: alerts.length, sent, failed },
-    { status: failed.length === 0 ? 200 : 502 }, // o workflow fica vermelho quando um alerta não sai
-  )
 }

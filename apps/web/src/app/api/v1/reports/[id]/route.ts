@@ -1,10 +1,12 @@
-import { API_HEADERS, preflight, toApiReport } from '@/lib/api-v1'
+import { API_HEADERS, methodNotAllowed, preflight, toApiReport } from '@/lib/api-v1'
 import { getStore } from '@/lib/scan-store'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export const OPTIONS = () => preflight('GET')
+const refuse = methodNotAllowed('GET, HEAD')
+export { refuse as POST, refuse as PUT, refuse as PATCH, refuse as DELETE }
 
 /** GET /api/v1/reports/{id} — o mesmo relatório de /r/{id}, em JSON. Não gasta análise. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {

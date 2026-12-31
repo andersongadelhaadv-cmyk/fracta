@@ -13,8 +13,8 @@ import { detectBotChallenge } from './bot-challenge.js'
 import { detectStack } from './detect-stack.js'
 import { httpsFinding, tlsErrorCode } from './https-check.js'
 import { grade } from './grader.js'
-import { ENGINE_VERSION } from './types.js'
-import type { PassiveScanResult, ScanCheck, ScanGrade, ScanVerdict } from './types.js'
+import { ENGINE_VERSION, SCAN_STAGES } from './types.js'
+import type { PassiveScanResult, ScanCheck, ScanGrade, ScanProgress, ScanStage, ScanVerdict } from './types.js'
 
 /** Prazo total do scan: abaixo dos 30s em que o nginx desiste e devolve 504. */
 const SCAN_DEADLINE_MS = 22_000
@@ -35,12 +35,16 @@ export class PassiveScanner {
     }
   }
 
-  async scan(input: string): Promise<PassiveScanResult> {
+  /** `onProgress` só observa: recebe cada etapa quando ela começa e termina, e uma falha dele não afeta o scan. */
+  async scan(input: string, onProgress?: (event: ScanProgress) => void): Promise<PassiveScanResult> {
+    const stages = trackStages(onProgress)
+    stages.start('address')
     const allowPrivate = !!this.opts.allowPrivateForTest
     // Produção SEMPRE valida SSRF antes de tocar a rede. allowPrivate só p/ fixture local.
     const url = allowPrivate
       ? new URL(/^https?:\/\//.test(input) ? input : `https://${input}`)
       : await validateScanUrl(input, { resolve: this.opts.resolve })
+    stages.end('address', 'done')
     const saas = url.hostname
     const runId = randomUUID()
     const dispatcher = createSafeDispatcher(allowPrivate, this.opts.resolve)
@@ -57,13 +61,18 @@ export class PassiveScanner {
 
     // Postura de e-mail/DNS (SPF/DMARC/DKIM): só queries DNS, independe da página → em paralelo.
     // Host de plataforma ou IP não tem DNS de e-mail do dono: check pulado, não "ok".
-    const dns = !hasOwnEmailDns(url.hostname) ? null : within(new DnsAgent().run(this.scope('DNS Agent', saas, url, [], runId)), DNS_DEADLINE_MS)
+    const ownsEmailDns = hasOwnEmailDns(url.hostname)
+    if (ownsEmailDns) stages.start('email-dns')
+    else stages.end('email-dns', 'skipped')
+    const dns = !ownsEmailDns ? null : within(new DnsAgent().run(this.scope('DNS Agent', saas, url, [], runId)), DNS_DEADLINE_MS)
       .then((f) => f, () => null) // DNS indisponível → check pulado, honesto
+      .then((f) => { stages.end('email-dns', f ? 'done' : 'skipped'); return f })
 
     try {
       // 1) Conteúdo cru (1 GET passivo): cookies + LGPD-lite + DETECÇÃO DE STACK.
       //    Roda ANTES do HEADERS agent para alimentar o stack detectado → o agente
       //    entrega o fix EXATO (ex.: snippet de next.config.js em vez do genérico).
+      stages.start('page')
       const res = await page.request('/', { timeoutMs: 8000 })
       const html = res.raw ?? ''
       const setCookie = res.setCookies ?? []
@@ -74,28 +83,35 @@ export class PassiveScanner {
       // Se o alvo respondeu com desafio de bot-management, a "página" é o desafio —
       // não inferimos nada dela. Nota honesta e paramos os checks de conteúdo.
       const challenge = detectBotChallenge(res.status, res.headers, html)
+      stages.end('page', isGradable(res.status) && !challenge.challenged ? 'done' : 'skipped')
       if (challenge.challenged && challenge.vendor) {
         findings.push(...checkLgpdLite(html, setCookie, saas, runId, undefined, { vendor: challenge.vendor }))
       } else if (isGradable(res.status)) {
         contentRan = true
+        stages.start('cookies-lgpd')
         findings.push(...findCookieIssues(setCookie, saas, runId))
         const policy = await this.readPolicy(html, final, deadline, dispatcher)
         findings.push(...checkLgpdLite(html, setCookie, saas, runId, policy, undefined, res.truncated))
+        stages.end('cookies-lgpd', 'done')
       }
 
       // 2) HEADERS agent (passivo) — reusa o motor, transporte endurecido injetado.
       //    Erro 5xx, bloqueio (401/403/429) e desafio de bot não são o site: não rendem nota.
       if (res.status >= 400 && res.status < 500 && !challenge.challenged) findings.push(httpStatusFinding(res.status, saas, runId))
       if (isGradable(res.status) && !challenge.challenged) {
+        stages.start('headers')
         const scope = this.scope('HEADERS Agent', saas, url, detectedStack, runId)
         findings.push(...(await new HeadersAgent({ createClient: () => page }).run(scope)))
         headersRan = true
+        stages.end('headers', 'done')
         if (!allowPrivate) {
           httpsRan = true
+          stages.start('https')
           if (final.protocol === 'http:') findings.push(httpsFinding({ kind: 'no-https' }, final.hostname, runId))
           const plainHttp = await this.checkPlainHttp(final, deadline, dispatcher)
           redirectRan = plainHttp !== 'unknown'
           if (plainHttp === 'open' && final.protocol === 'https:') findings.push(httpsFinding({ kind: 'no-redirect' }, final.hostname, runId))
+          stages.end('https', redirectRan ? 'done' : 'partial')
         }
       }
     } catch (e) {
@@ -104,8 +120,11 @@ export class PassiveScanner {
       if (code) {
         findings.push(httpsFinding({ kind: 'bad-certificate', code }, saas, runId))
         httpsRan = true
+        stages.end('https', 'done')
       }
     }
+    // O que ficou sem terminar até aqui não será verificado: a página já foi, só o DNS continua.
+    for (const stage of SCAN_STAGES) if (stage !== 'email-dns') stages.end(stage, 'skipped')
 
     const dnsFindings = await dns
     const dnsRan = dnsFindings !== null
@@ -172,6 +191,25 @@ export class PassiveScanner {
     } catch {
       return undefined
     }
+  }
+}
+
+/** Cada etapa começa e termina no máximo uma vez, e quem observa nunca derruba o scan. */
+function trackStages(onProgress?: (event: ScanProgress) => void) {
+  const ended = new Set<ScanStage>()
+  const emit = (event: ScanProgress) => {
+    try {
+      // Um observador `async` que falha viraria rejeição sem dono.
+      Promise.resolve(onProgress?.(event) as unknown).catch(() => {})
+    } catch { /* idem para o síncrono */ }
+  }
+  return {
+    start: (stage: ScanStage) => emit({ stage, status: 'running' }),
+    end: (stage: ScanStage, status: 'done' | 'partial' | 'skipped') => {
+      if (ended.has(stage)) return
+      ended.add(stage)
+      emit({ stage, status })
+    },
   }
 }
 

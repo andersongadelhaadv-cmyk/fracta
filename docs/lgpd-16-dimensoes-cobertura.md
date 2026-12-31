@@ -13,8 +13,8 @@
 
 Há **dois produtos** sob o mesmo guarda-chuva "LGPD":
 1. **Diagnóstico de 16 dimensões** (consultoria/skill `lgpd-saas-adequacao`) — cobre as 16, mas várias
-   por análise **humana + documentos** (ROPA, TIA, plano de incidentes, designação de encarregado). É o
-   que a home diz que rodamos "em nós mesmos, 100% adequado" — e há artefatos que provam (`diagnostico-lgpd/`).
+   por análise **humana + documentos** (ROPA, TIA, plano de incidentes, designação de encarregado). Foi
+   aplicado ao próprio Fracta; os documentos não são públicos e ainda não passaram por revisão externa.
 2. **Scanner automático** (`scan_repo` / `fracta scan`) — determinístico, zero-token, roda no CI. Cobre
    **um subconjunto**: as dimensões **ancoradas no código/política**. As demais ele **não afirma** —
    marca como heurística e diz "não substitui adequação jurídica".

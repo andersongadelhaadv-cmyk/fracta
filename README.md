@@ -10,7 +10,7 @@
 npx fractascan url https://example.com
 ```
 
-![Terminal output of fractascan for example.com: grade E, 38 out of 100, with findings and fixes](docs/assets/fractascan-url.png)
+![Terminal output of fractascan for example.com: grade E, 33 out of 100, with findings and fixes](docs/assets/fractascan-url.png)
 
 Needs Node 20+. The URL scan is read-only: a few GET requests, three of them with a foreign `Origin` header to test CORS, plus DNS lookups. Finding texts are in Portuguese for now; JSON field names and severities are in English.
 
@@ -228,3 +228,5 @@ A site graded wrong is the most useful bug report: [open an issue](https://githu
 ## License
 
 [MIT](./LICENSE) © 2026 Anderson Gadelha
+
+Third-party licenses: [docs/third-party-licenses.md](docs/third-party-licenses.md).

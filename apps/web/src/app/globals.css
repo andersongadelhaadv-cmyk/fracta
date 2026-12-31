@@ -17,6 +17,12 @@
   /* Acento de marca — ÚNICO, disciplinado (ciano-instrumento). NÃO é roxo/rosa. */
   --accent: #3ad6cf;
   --accent-dim: #1c6f6b;
+  --accent-hover: #6be6e0;
+  /* Bordas suaves. O Tailwind não aplica `/40` sobre var(): a classe sai sem efeito. */
+  --accent-line: color-mix(in srgb, var(--accent) 40%, transparent);
+  --good-line: color-mix(in srgb, var(--grade-a) 40%, transparent);
+  --warn-line: color-mix(in srgb, var(--sev-high) 40%, transparent);
+  --na-line: color-mix(in srgb, var(--grade-na) 55%, transparent);
 
   /* Escala semântica de NOTA (legenda forense, separada do acento) */
   --grade-a: #34d399;
@@ -32,7 +38,7 @@
   --sev-high: #fb923c;
   --sev-medium: #facc15;
   --sev-low: #8b9299;
-  --sev-info: #7a828a;
+  --sev-info: #838b93; /* 4,5:1 também sobre o fundo da própria etiqueta */
 }
 
 * {
@@ -52,17 +58,26 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Sem palavra sozinha na última linha, onde o navegador suporta. */
+p, dd, li, figcaption { text-wrap: pretty; }
+
 ::selection {
   background: var(--accent-dim);
   color: var(--text);
 }
 
 /* Foco visível e na cor da marca — acessibilidade + identidade */
-:where(a, button, input, [tabindex]):focus-visible {
+:where(a, button, input, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 3px;
 }
+
+/* Destino do "Pular para o conteúdo": recebe foco por código, sem moldura na página toda. */
+main:focus { outline: none; }
+
+/* Com o aviso de cookies aberto, o foco do teclado não para escondido atrás dele. */
+html:has(.consent-bar) { scroll-padding-bottom: 9rem; }
 
 /* Marca: símbolo da falha (vetor inline) + "Fracta" quadrada (Chakra Petch). */
 .fracta-logo {

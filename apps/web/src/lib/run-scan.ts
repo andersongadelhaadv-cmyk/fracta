@@ -1,19 +1,19 @@
 import 'server-only'
 import type { NextRequest } from 'next/server'
 import {
-  PassiveScanner, validateScanUrl, SsrfError, withoutSecrets, type PassiveScanResult, type RateLimitResult,
+  PassiveScanner, validateScanUrl, SsrfError, withoutSecrets, type PassiveScanResult, type RateLimitResult, type ScanProgress,
 } from '@fracta/web-scan'
-import { getStore } from './scan-store'
+import { getStore, whenFree } from './scan-store'
 import { rateLimiter, targetLimiter } from './rate-limit'
 import { getClientIp, rateKey } from './client-ip'
 import { CACHE_TTL_MS } from './config'
 import { readJsonObject } from './read-json'
-import { resolveHost } from './resolver'
+import { DNS_UNAVAILABLE_MESSAGE, isDnsUnavailable, resolveHost } from './resolver'
 
 /** Códigos de erro da API pública: contrato, não renomear. */
 export type ScanErrorCode =
   | 'invalid_body' | 'missing_url' | 'url_too_long' | 'invalid_url' | 'url_refused'
-  | 'rate_limited' | 'target_rate_limited' | 'busy' | 'scan_failed' | 'internal_error'
+  | 'rate_limited' | 'target_rate_limited' | 'busy' | 'scan_failed' | 'internal_error' | 'dns_unavailable'
 
 export type ScanOutcome =
   | { ok: true; result: PassiveScanResult; shareId: string | null; cached: boolean; quota: RateLimitResult }
@@ -31,10 +31,12 @@ const byIp = (g.__fractaInFlightByIp ??= new Map())
  * Fluxo único da home e da API pública: limite por IP → SSRF guard → cache por URL →
  * limite por site → PassiveScanner (transporte SSRF-safe) → store.
  * Honestidade: alvo inacessível volta `inconclusive` com nota null (nunca verde).
+ *
+ * `onProgress` só é chamado quando uma análise nova começa: recusa e cache não passam por ele.
  */
-export async function runScan(req: NextRequest): Promise<ScanOutcome> {
+export async function runScan(req: NextRequest, onProgress?: (event: ScanProgress) => void): Promise<ScanOutcome> {
   try {
-    return await scanFlow(req)
+    return await scanFlow(req, onProgress)
   } catch (e) {
     // Banco travado, corpo interrompido…: quem chama recebe JSON, não a página de erro do Next.
     console.error('[fracta-web] análise interrompida:', (e as Error).message)
@@ -42,7 +44,7 @@ export async function runScan(req: NextRequest): Promise<ScanOutcome> {
   }
 }
 
-async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
+async function scanFlow(req: NextRequest, onProgress?: (event: ScanProgress) => void): Promise<ScanOutcome> {
   const body = await readJsonObject(req)
   if (!body) return { ok: false, status: 400, code: 'invalid_body', message: 'Corpo inválido (esperado JSON com { url }).' }
 
@@ -62,6 +64,7 @@ async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
   try {
     validated = await validateScanUrl(input, { resolve: resolveHost })
   } catch (e) {
+    if (isDnsUnavailable(e)) return { ok: false, status: 503, code: 'dns_unavailable', message: DNS_UNAVAILABLE_MESSAGE, retryAfterS: 30, quota }
     return e instanceof SsrfError
       ? { ok: false, status: 400, code: 'url_refused', message: `Recusado: ${e.message}.`, quota }
       : { ok: false, status: 400, code: 'invalid_url', message: 'URL inválida.', quota }
@@ -95,7 +98,7 @@ async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
   g.__fractaInFlight = (g.__fractaInFlight ?? 0) + 1
   byIp.set(client, (byIp.get(client) ?? 0) + 1)
   try {
-    result = await new PassiveScanner({ resolve: resolveHost }).scan(normalized)
+    result = await new PassiveScanner({ resolve: resolveHost }).scan(normalized, onProgress)
   } catch {
     // Pós-validação o scanner não deveria lançar (alvo inacessível vira inconclusive);
     // qualquer erro inesperado é honesto e genérico — nunca afirmamos "seguro" nem vazamos stack.
@@ -110,7 +113,7 @@ async function scanFlow(req: NextRequest): Promise<ScanOutcome> {
   // Persiste (gera shareId). Store indisponível → resultado sem link.
   let shareId: string | null = null
   try {
-    shareId = store?.save(result) ?? null
+    shareId = store ? await whenFree(() => store.save(result), 2_000) : null
   } catch (e) {
     console.warn('[fracta-web] scan não persistido:', (e as Error).message)
   }

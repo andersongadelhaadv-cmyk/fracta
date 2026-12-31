@@ -211,6 +211,7 @@ describe('HeadersAgent', () => {
     fetchMock.mockImplementation(() => Promise.resolve(responseWith({ ...base, server: 'nginx/1.24.0' })))
     sf = (await new HeadersAgent().run(scope)).find(f => f.evidence?.startsWith('server:'))
     expect(sf?.severity).toBe('low')
+    expect(sf?.recommendation).toContain('server_tokens off')
 
     fetchMock.mockImplementation(() => Promise.resolve(responseWith({ ...base, server: 'Apache/2.4.1 (Ubuntu)' })))
     sf = (await new HeadersAgent().run(scope)).find(f => f.evidence?.startsWith('server:'))

@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
-import { Wordmark } from '@/components/Wordmark'
+import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { PRIVACY_EMAIL, REMOVAL_DAYS, removalMailto } from '@/lib/contact'
 import { social } from '@/lib/seo'
@@ -17,27 +16,24 @@ export const metadata: Metadata = {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="mt-8">
-      <h2 className="font-mono text-xs uppercase tracking-wide text-accent">{title}</h2>
-      <div className="mt-3 space-y-3 text-sm leading-relaxed text-muted">{children}</div>
+    <section className="mt-10">
+      <h2 className="font-mono text-[13px] uppercase tracking-wide text-accent">{title}</h2>
+      <div className="mt-3 space-y-3 text-[15px] leading-relaxed text-muted">{children}</div>
     </section>
   )
 }
 
 export default function Privacidade() {
   return (
-    <main className="min-h-screen">
-      <header className="mx-auto flex max-w-content items-center justify-between px-5 py-5">
-        <Link href="/"><Wordmark className="text-base" /></Link>
-        <Link href="/" className="font-mono text-xs text-accent hover:underline">← voltar</Link>
-      </header>
-
+    <>
+      <Header />
+      <main id="conteudo" tabIndex={-1} className="min-h-[60vh]">
       <article className="mx-auto max-w-3xl px-5 py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-text">Política de Privacidade</h1>
         <p className="mt-3 text-sm text-faint">
           Em conformidade com a LGPD (Lei 13.709/2018). Última atualização: dezembro de 2026.
         </p>
-        <p className="mt-6 text-sm leading-relaxed text-muted">
+        <p className="mt-6 text-[15px] leading-relaxed text-muted">
           O Fracta é operado pela <span className="text-text">PreviusIA</span>. Aqui explicamos, de forma direta e honesta,
           quais dados tratamos e por quê. Resumo: pouquíssimos — não há login, cookies de análise só com o seu consentimento, não vendemos nada.
         </p>
@@ -113,8 +109,8 @@ export default function Privacidade() {
           <p>Dúvidas ou solicitações sobre privacidade: <a href={`mailto:${PRIVACY_EMAIL}`} className="text-accent hover:underline">{PRIVACY_EMAIL}</a>.</p>
         </Section>
       </article>
-
+      </main>
       <Footer />
-    </main>
+    </>
   )
 }

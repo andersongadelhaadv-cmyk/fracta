@@ -25,11 +25,13 @@ export interface MonitorDeps {
   /** Re-escaneia o alvo agora. Pode lançar (alvo fora do ar) → pulamos. */
   scan(url: string): Promise<PassiveScanResult>
   /** Persiste o scan novo; devolve o shareId (link do relatório). */
-  saveScan(result: PassiveScanResult): string
+  saveScan(result: PassiveScanResult): string | Promise<string>
   /** Avança a referência da assinatura para este scan. */
-  markNotified(id: number, shareId: string): void
+  markNotified(id: number, shareId: string): void | Promise<void>
   /** Entrega o alerta. `false` ou erro = não entregue: a referência não avança. */
   notify?(alert: Alert): Promise<boolean>
+  /** Uma URL terminou: progresso de quem acompanha a rodada. */
+  onChecked?(subscriptions: number, regressed: number): void
 }
 
 export interface Alert {
@@ -39,7 +41,7 @@ export interface Alert {
   shareId: string
 }
 
-/** Scans simultâneos: o job inteiro precisa caber no timeout do proxy. */
+/** Scans simultâneos. */
 const CONCURRENCY = 5
 
 export async function runMonitor(deps: MonitorDeps): Promise<Alert[]> {
@@ -47,10 +49,21 @@ export async function runMonitor(deps: MonitorDeps): Promise<Alert[]> {
   for (const sub of deps.listActive()) byUrl.set(sub.url, [...(byUrl.get(sub.url) ?? []), sub])
 
   const alerts: Alert[] = []
+  const errors: unknown[] = []
   const queue = [...byUrl]
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) alerts.push(...(await checkUrl(deps, ...next)))
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      try {
+        const found = await checkUrl(deps, ...next)
+        alerts.push(...found)
+        deps.onChecked?.(next[1].length, found.length)
+      } catch (e) {
+        errors.push(e)
+      }
+    }
   }))
+  // Só depois de TODAS as URLs: rejeitar antes deixaria envios correndo com a rodada dada por encerrada.
+  if (errors.length > 0) throw errors[0]
   return alerts
 }
 
@@ -65,13 +78,20 @@ async function checkUrl(deps: MonitorDeps, url: string, subs: MonitorSubscriptio
     return { last, graded }
   })
 
+  // Fixa a referência antes de salvar: se o processo morrer entre salvar e avisar, o fallback
+  // ("último scan da URL") seria o scan já piorado e o alerta se perderia.
+  for (const [i, sub] of subs.entries()) {
+    const { last } = references[i]
+    if (last && last.shareId !== sub.lastNotifiedScanId) await deps.markNotified(sub.id, last.shareId)
+  }
+
   let current: PassiveScanResult
   try {
     current = await deps.scan(url)
   } catch {
     return [] // alvo inacessível — pula honesto (ausência ≠ regressão)
   }
-  const shareId = deps.saveScan(current)
+  const shareId = await deps.saveScan(current)
   // Inconclusivo não alerta nem vira referência, salvo se a causa é o certificado.
   if (current.grade === null && !current.findings.some((f) => isHttpsProblem(f, 'bad-certificate'))) return []
 
@@ -82,7 +102,7 @@ async function checkUrl(deps: MonitorDeps, url: string, subs: MonitorSubscriptio
       const diff = last && diffScans(last.result, current)
       if (!last || !diff?.regressed) continue // já avisado, ou assinatura sem referência
       // Cópia ligada ao último scan com nota: é com ele que se compara quando o certificado voltar.
-      const alertId = deps.saveScan({ ...current, previousScanId: last.shareId })
+      const alertId = await deps.saveScan({ ...current, previousScanId: last.shareId })
       alerts.push(await deliver(deps, sub, diff, alertId, last.shareId))
       continue
     }
@@ -95,10 +115,10 @@ async function checkUrl(deps: MonitorDeps, url: string, subs: MonitorSubscriptio
     if (reference && reference.result.engine === current.engine && !coversChecks(current, reference.result)) {
       // Scan parcial (ex.: DNS fora do ar) não vira referência: na volta do check, o que ele
       // sempre achou pareceria piora.
-      deps.markNotified(sub.id, reference.shareId)
+      await deps.markNotified(sub.id, reference.shareId)
       continue
     }
-    deps.markNotified(sub.id, shareId)
+    await deps.markNotified(sub.id, shareId)
   }
   return alerts
 }
@@ -109,6 +129,6 @@ async function deliver(deps: MonitorDeps, sub: MonitorSubscription, diff: ScanDi
   const delivered = deps.notify ? await deps.notify(alert).catch(() => false) : true
   // Não entregue: fixa a referência antiga. Assinatura nova ainda não tem uma, e o fallback
   // ("último scan da URL") passaria a ser o scan já piorado.
-  deps.markNotified(sub.id, delivered ? shareId : referenceId)
+  await deps.markNotified(sub.id, delivered ? shareId : referenceId)
   return alert
 }
