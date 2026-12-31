@@ -228,3 +228,5 @@ A site graded wrong is the most useful bug report: [open an issue](https://githu
 ## License
 
 [MIT](./LICENSE) © 2026 Anderson Gadelha
+
+Third-party licenses: [docs/third-party-licenses.md](docs/third-party-licenses.md).
