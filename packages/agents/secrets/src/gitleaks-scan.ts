@@ -59,7 +59,8 @@ export function interpretGitleaks(input: { code: number | null; stderr: string; 
   const trimmed = (report ?? '').trim()
   const parsed: unknown = trimmed ? JSON.parse(trimmed) : []
   const findings = Array.isArray(parsed) ? parsed as GitleaksFinding[] : []
-  const partial = /partial scan|failed to scan/i.test(stderr)
+  // O 8.30 sai com 0 quando o git morre no meio e só repassa a mensagem dele.
+  const partial = /partial scan|failed to scan|stderr is not empty|\[git\] (?:fatal|error):/i.test(stderr)
   if (findings.length === 0 && (code === 1 || partial)) {
     return { kind: 'error', reason: 'gitleaks não concluiu a varredura do histórico — resultado inconclusivo, não tratado como "limpo"' }
   }
@@ -164,7 +165,9 @@ export function scanCaveats(scope: ScanScope, agent: string, result: GitleaksRes
       title: 'Histórico git varrido só em parte',
       description: `A ausência de segredo na parte não lida não significa que ela está limpa (${notes.join('; ')}).`,
       evidence: notes.join('; '),
-      recommendation: 'Rode num clone completo (`git fetch --unshallow` ou `fetch-depth: 0` no CI).',
+      recommendation: notes.every(n => n.startsWith('nenhum commit'))
+        ? 'Confira se a pasta é a raiz do repositório e se ele já tem commits.'
+        : 'Rode num clone completo (`git fetch --unshallow` ou `fetch-depth: 0` no CI).',
     })
   }
   return out

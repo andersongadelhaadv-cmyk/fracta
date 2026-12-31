@@ -37,12 +37,14 @@ export function ScanForm({ autoFocus = false, initialUrl = '' }: { autoFocus?: b
     setStages(null)
     setStatus('Analisando o site. Pode levar até 30 segundos.')
     let outcome = ''
+    let reached = false // o servidor respondeu: dali em diante a culpa não é da conexão do visitante
     try {
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: `${NDJSON}, application/json` },
         body: JSON.stringify({ url: value }),
       })
+      reached = true
       const streaming = res.body && res.headers.get('content-type')?.includes(NDJSON)
       const data: ScanReply = !streaming ? await res.json() : await readScanStream(res.body!, (event) => {
         setStages((prev) => ({ ...prev, [event.stage]: event.status }))
@@ -67,7 +69,10 @@ export function ScanForm({ autoFocus = false, initialUrl = '' }: { autoFocus?: b
         outcome = 'Análise pronta. O resultado está abaixo.'
       }
     } catch {
-      setError('Falha de rede ao analisar. Verifique sua conexão e tente de novo.')
+      setError(reached
+        ? 'A análise foi interrompida antes do fim. Tente de novo em instantes.'
+        : 'Falha de rede ao analisar. Verifique sua conexão e tente de novo.')
+      setTimeout(() => errRef.current?.focus(), 0)
     } finally {
       setLoading(false)
       setStatus(outcome) // no erro fica vazio: quem fala é o role="alert"

@@ -186,6 +186,8 @@ describe.skipIf(!hasGitleaks)('supressão pelo alvo não some', () => {
 
 it('gitleaks com falha do git e relatório vazio é erro, não "limpo"', () => {
   expect(interpretGitleaks({ code: 1, stderr: 'failed to scan Git repository\npartial scan completed', report: '[]' }).kind).toBe('error')
+  // gitleaks 8.30: código 0 mesmo com o git morto no meio.
+  expect(interpretGitleaks({ code: 0, stderr: 'ERR [git] fatal: unable to read 1a2b3c\nERR error="stderr is not empty"\nINF 0 commits scanned.', report: '[]' }).kind).toBe('error')
   expect(interpretGitleaks({ code: 126, stderr: 'Error: unknown flag: --ignore-gitleaks-allow', report: null }))
     .toMatchObject({ kind: 'error', reason: expect.stringContaining('atualize') })
 })

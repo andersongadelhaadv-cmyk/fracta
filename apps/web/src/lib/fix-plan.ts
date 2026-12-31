@@ -20,11 +20,16 @@ function* groups(items: Finding[], max: number): Generator<Finding[]> {
  * vezes o ganho só aparece com duas correções juntas. Só troca de grupo se a nota subir, então
  * nenhum item entra sem contribuir e o empate fica com o mais grave.
  */
+/** O custo cresce ao cubo. Nenhum site real chega perto; acima disto, só a ordem por gravidade. */
+const MAX_SIMULATED = 40
+
 function planFixes(result: PassiveScanResult, pending: Finding[]): FixPlan {
   const base = { pending: pending.length }
   const gravest = pending.slice(0, MAX_FIXES).map(toFixItem)
   const now = grade(result.findings)
   if (result.engine !== ENGINE_VERSION || now.score !== result.score) return { ...base, kind: 'old-rules', fixes: gravest }
+
+  if (pending.length > MAX_SIMULATED) return { ...base, kind: 'severity', fixes: gravest }
 
   const without = (group: Finding[]) => grade(result.findings.filter((f) => !group.includes(f)))
   let best: { group: Finding[]; grade: ReturnType<typeof grade> } = { group: [], grade: now }
