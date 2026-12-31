@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write   # commit do baseline
-  issues: write     # abrir issue em regressão
 
 concurrency:
   group: fleet-monitor
@@ -45,22 +44,22 @@ jobs:
           else
             echo "baseline: piso versionado no master (branch dedicada ainda não existe)"
           fi
+          # Pioras já avisadas, como marcas sem site nem nota.
+          if git cat-file -e origin/monitor-baseline:fleet-seen.json 2>/dev/null; then
+            git show origin/monitor-baseline:fleet-seen.json > fleet-seen.json
+          fi
 
       - name: Re-scan passivo da frota
-        run: node packages/fleet-monitor/dist/cli.js --baseline fleet-baseline.json --out .
-
-      - name: Publicar relatório no resumo do run
-        if: always()
-        run: if [ -f fleet-report.md ]; then cat fleet-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+        run: node packages/fleet-monitor/dist/cli.js --private --baseline fleet-baseline.json --seen fleet-seen.json --out .
 
       - name: Persistir baseline na branch dedicada (nunca no master protegido)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          tmp=$(mktemp) && cp fleet-baseline.json "$tmp"
+          tmp=$(mktemp -d) && cp fleet-baseline.json fleet-seen.json "$tmp"
           git checkout -B monitor-baseline
-          cp "$tmp" fleet-baseline.json
-          git add -f fleet-baseline.json
+          cp "$tmp"/*.json .
+          git add -f fleet-baseline.json fleet-seen.json
           if git diff --cached --quiet; then
             echo "baseline inalterado — nada a persistir"
           else
@@ -68,69 +67,15 @@ jobs:
             git push -f origin monitor-baseline
           fi
 
-      # Issue IDEMPOTENTE: atualiza a existente em vez de abrir uma nova a cada run, e
-      # FECHA sozinha quando a frota recupera. É o par OBRIGATÓRIO da catraca do baseline
-      # (ratchetBaseline): como a regressão agora persiste até ser corrigida, um
-      # `issues.create` cego abriria uma issue por DIA. Silêncio virou spam — nenhum serve.
-      - name: Sincronizar issue de regressão (abrir / atualizar / fechar)
-        if: always()
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        with:
-          script: |
-            const fs = require('fs')
-            if (!fs.existsSync('regressions.json')) return
-            const regs = JSON.parse(fs.readFileSync('regressions.json', 'utf8'))
-            const { owner, repo } = context.repo
-
-            // Label DEDICADA (`fleet-regression`): só a issue auto-gerada pelo bot a carrega.
-            // Antes eu buscava por `monitor` — label que HUMANOS também usam — e o bot
-            // SOBRESCREVEU o título e o corpo de uma issue humana (#88). Matching frouxo em
-            // código que ESCREVE é destrutivo: a chave precisa ser exclusiva de quem escreve.
-            const abertas = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', labels: 'fleet-regression', per_page: 100,
-            })
-            const atual = abertas.data.find((i) => !i.pull_request)
-
-            if (!regs.length) {
-              if (atual) {
-                await github.rest.issues.createComment({
-                  owner, repo, issue_number: atual.number,
-                  body: '✅ Nenhuma regressão no último scan. Se alguma referência foi refeita (régua nova), o resumo do run diz qual. Fechando automaticamente.',
-                })
-                await github.rest.issues.update({ owner, repo, issue_number: atual.number, state: 'closed' })
-              }
-              core.info('Sem regressões.')
-              return
-            }
-
-            const lines = regs.map((r) => {
-              const what = r.kind === 'grade-drop' ? `nota caiu **${r.before} → ${r.after}**` : `**${r.before} → ${r.after}**`
-              return `- **${r.label}** (\`${r.domain}\`): ${what}`
-            })
-            const title = `🔻 Regressão na frota (${regs.length})`
-            const body = [
-              '## ⚠️ Regressão de segurança detectada na frota',
-              '',
-              'O monitor passivo do Fracta detectou queda em um ou mais alvos:',
-              '',
-              ...lines,
-              '',
-              `_Última verificação: ${new Date().toISOString()} — esta issue é atualizada a cada run e fecha sozinha quando a frota recuperar._`,
-              '',
-              '> O baseline usa CATRACA: o alvo degradado **continua** sendo reportado até ser de fato corrigido (antes, a queda virava o novo "normal" e o alarme silenciava).',
-              '> Gerado por `.github/workflows/fleet-monitor.yml`.',
-            ].join('\n')
-
-            if (atual) {
-              await github.rest.issues.update({ owner, repo, issue_number: atual.number, title, body })
-              // Editar a issue não notifica ninguém; comentar, sim. Só quando há piora que ela não listava.
-              const novas = lines.filter((l) => !(atual.body ?? '').includes(l))
-              if (novas.length) {
-                await github.rest.issues.createComment({
-                  owner, repo, issue_number: atual.number, body: ['🔻 Piora nova nesta verificação:', '', ...novas].join('\n'),
-                })
-              }
-              core.info(`Issue #${atual.number} atualizada (${regs.length} regressões).`)
-            } else {
-              await github.rest.issues.create({ owner, repo, title, body, labels: ['fleet-regression', 'monitor', 'security'] })
-            }
+      # O repositório é público: log, resumo e issue também. Aqui sai só a contagem; a falha faz o
+      # GitHub avisar o dono por e-mail. Falha só em piora NOVA, senão o aviso vira rotina.
+      # Para ver os sites, na sua máquina (a cópia da raiz é antiga; use a da branch):
+      #   git fetch origin monitor-baseline && git show origin/monitor-baseline:fleet-baseline.json > /tmp/b.json
+      #   node packages/fleet-monitor/dist/cli.js --baseline /tmp/b.json --out /tmp
+      - name: Avisar se há piora nova
+        run: |
+          novas=$(jq -er .fresh fleet-status.json)
+          if [ "$novas" -gt 0 ]; then
+            echo "::error::$novas site(s) com piora nova. O comentário deste passo diz como ver quais."
+            exit 1
+          fi
