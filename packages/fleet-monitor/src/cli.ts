@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { scanFleet, diffAgainstBaseline, baselineNotices, ratchetBaseline, type Baseline } from './monitor.js'
 import { buildReport } from './report.js'
-import { newSince } from './seen.js'
+import { privateStatus } from './seen.js'
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(name)
@@ -49,12 +49,12 @@ async function main(): Promise<void> {
   // era sobrescrito com o estado atual — a queda virava o novo "normal" no dia seguinte
   // e o alarme morria (a frota ficou 7/16 degradada em silêncio). Ver ratchetBaseline().
   writeFileSync(baselinePath, JSON.stringify(ratchetBaseline(results, baseline), null, 2) + '\n')
-  const { fresh, seen } = newSince(regressions, seenPath ? loadSeen(seenPath) : [])
-  if (seenPath) writeFileSync(seenPath, JSON.stringify(seen, null, 2) + '\n')
 
   if (isPrivate) {
-    writeFileSync(join(outDir, 'fleet-status.json'), JSON.stringify({ scanned: results.length, regressions: regressions.length, fresh: fresh.length }) + '\n')
-    console.log(`[monitor] ${results.length} sites verificados; ${regressions.length} com piora, ${fresh.length} nova(s).`)
+    const { summary, alert, seen } = privateStatus(results, baseline, seenPath ? loadSeen(seenPath) : [])
+    if (seenPath) writeFileSync(seenPath, JSON.stringify(seen, null, 2) + '\n')
+    writeFileSync(join(outDir, 'fleet-status.json'), JSON.stringify({ alert }) + '\n')
+    console.log(`[monitor] ${summary}`)
     return
   }
   writeFileSync(join(outDir, 'fleet-report.md'), buildReport(results, regressions, when, notices))

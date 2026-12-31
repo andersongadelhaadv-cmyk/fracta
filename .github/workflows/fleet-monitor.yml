@@ -74,8 +74,8 @@ jobs:
       #   node packages/fleet-monitor/dist/cli.js --baseline /tmp/b.json --out /tmp
       - name: Avisar se há piora nova
         run: |
-          novas=$(jq -er .fresh fleet-status.json)
-          if [ "$novas" -gt 0 ]; then
-            echo "::error::$novas site(s) com piora nova. O comentário deste passo diz como ver quais."
+          motivo=$(jq -er .alert fleet-status.json)
+          if [ -n "$motivo" ]; then
+            echo "::error::$motivo. O comentário deste passo diz como ver quais."
             exit 1
           fi
