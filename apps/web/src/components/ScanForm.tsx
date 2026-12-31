@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useTransition, type ComponentProps } from 'react'
+import { useEffect, useState, useRef, useTransition, type ComponentProps } from 'react'
 import { useRouter } from 'next/navigation'
 import { hasIgnoredPart } from '@/lib/url-hint'
 import { NDJSON, readScanStream, stageSpeech, type ScanReply, type StageMap } from '@/lib/scan-stream'
@@ -19,8 +19,16 @@ export function ScanForm({ autoFocus = false, initialUrl = '' }: { autoFocus?: b
   const busy = loading || opening
   const [status, setStatus] = useState('') // só para leitor de tela
   const errRef = useRef<HTMLParagraphElement>(null)
+  const focusError = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
+
+  // Depois de o parágrafo existir na tela: com temporizador, o foco chegava antes dele.
+  useEffect(() => {
+    if (!error || !focusError.current) return
+    focusError.current = false
+    errRef.current?.focus()
+  }, [error])
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -53,7 +61,7 @@ export function ScanForm({ autoFocus = false, initialUrl = '' }: { autoFocus?: b
       })
       if (!res.ok || data.error) {
         setError(data.error ?? 'Não foi possível analisar agora. Tente novamente.')
-        setTimeout(() => errRef.current?.focus(), 0)
+        focusError.current = true
         return
       }
       if (data.shareId) {
@@ -72,7 +80,7 @@ export function ScanForm({ autoFocus = false, initialUrl = '' }: { autoFocus?: b
       setError(reached
         ? 'A análise foi interrompida antes do fim. Tente de novo em instantes.'
         : 'Falha de rede ao analisar. Verifique sua conexão e tente de novo.')
-      setTimeout(() => errRef.current?.focus(), 0)
+      focusError.current = true
     } finally {
       setLoading(false)
       setStatus(outcome) // no erro fica vazio: quem fala é o role="alert"
