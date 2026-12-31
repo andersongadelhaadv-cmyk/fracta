@@ -31,7 +31,7 @@ export interface GitleaksResult {
 export type GitleaksScanner = (repoPath: string, timeoutMs: number) => Promise<GitleaksFinding[] | GitleaksResult>
 
 export type GitleaksOutcome =
-  | { kind: 'findings'; findings: GitleaksFinding[]; partial?: true }
+  | { kind: 'findings'; findings: GitleaksFinding[]; partial?: true; noCommits?: true }
   | { kind: 'skip'; reason: string }
   | { kind: 'error'; reason: string }
 
@@ -63,7 +63,11 @@ export function interpretGitleaks(input: { code: number | null; stderr: string; 
   if (findings.length === 0 && (code === 1 || partial)) {
     return { kind: 'error', reason: 'gitleaks não concluiu a varredura do histórico — resultado inconclusivo, não tratado como "limpo"' }
   }
-  return partial ? { kind: 'findings', findings, partial } : { kind: 'findings', findings }
+  return {
+    kind: 'findings', findings,
+    ...(partial ? { partial: true as const } : {}),
+    ...(/(?<!\d)0 commits scanned/.test(stderr) ? { noCommits: true as const } : {}),
+  }
 }
 
 const keyOf = (f: GitleaksFinding): string => [f.Commit, f.File, f.RuleID, f.StartLine].join('|')
@@ -104,6 +108,7 @@ export const defaultGitleaksScan: GitleaksScanner = async (repoPath, timeoutMs) 
     const notes = [
       ...(git.shallow ? ['clone raso: commits anteriores ao corte não estão nesta máquina'] : []),
       ...(raw.partial ? ['o git falhou no meio da leitura do histórico'] : []),
+      ...(raw.noCommits ? ['nenhum commit encontrado: não havia histórico para ler'] : []),
     ]
     const config = join(root, '.gitleaks.toml')
     const ignore = join(root, '.gitleaksignore')

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { appendFile, chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defaultGitleaksScan, interpretGitleaks, scanCaveats, type GitleaksResult } from '../gitleaks-scan.js'
@@ -102,6 +102,18 @@ describe('a cópia isolada enxerga o histórico inteiro', () => {
     git(root, 'clone', '-q', '--bare', repo, 'nua.git')
     expect(await isolatedLog(join(root, 'nua.git'))).toContain('marca-antiga')
   })
+  it.skipIf(process.platform === 'win32')('refs por link simbólico: skip degradado, nunca "limpo"', async () => {
+    await rename(join(repo, '.git', 'refs', 'heads'), join(repo, '.git', 'cabecas'))
+    await symlink('../cabecas', join(repo, '.git', 'refs', 'heads'))
+    await expect(isolatedLog(repo)).rejects.toMatchObject({ name: 'SkippedCheck', degraded: true })
+    await rename(join(repo, '.git', 'refs'), join(repo, '.git', 'refs2'))
+    await symlink('refs2', join(repo, '.git', 'refs'))
+    await expect(isolatedLog(repo)).rejects.toMatchObject({ name: 'SkippedCheck', degraded: true })
+  })
+  it.skipIf(process.platform === 'win32')('FIFO no lugar de arquivo do .git não pendura', async () => {
+    execFileSync('mkfifo', [join(repo, '.git', 'commondir')])
+    expect(await isolatedLog(repo)).toContain('marca-antiga')
+  }, 10_000)
   it('sha256', async () => {
     repo = join(root, 'r256')
     await mkdir(repo)
@@ -159,6 +171,9 @@ describe.skipIf(!hasGitleaks)('supressão pelo alvo não some', () => {
     await expect(scan()).rejects.toThrow(/inconclusivo/)
     git(repo, 'config', 'remote.origin.promisor', 'true')
     await expect(scan()).rejects.toMatchObject({ name: 'SkippedCheck', motivo: expect.stringContaining('clone parcial') })
+  })
+  it('repositório sem commits é avisado', async () => {
+    expect((await scan()).notes).toEqual([expect.stringContaining('nenhum commit')])
   })
   it('não deixa pasta temporária', async () => {
     const count = async (): Promise<number> => (await readdir(tmpdir())).filter(n => n.startsWith('fracta-gitleaks-')).length

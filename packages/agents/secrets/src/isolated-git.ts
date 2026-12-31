@@ -15,9 +15,10 @@ export const GIT_ENV_RESET: NodeJS.ProcessEnv = Object.fromEntries([
   'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_ATTR_SOURCE', 'GIT_EXTERNAL_DIFF',
 ].map(name => [name, undefined]))
 
-const readText = (path: string): Promise<string | null> => readFile(path, 'utf8').catch(() => null)
 const isDir = (path: string): Promise<boolean> => stat(path).then(s => s.isDirectory(), () => false)
 const isFile = (path: string): Promise<boolean> => stat(path).then(s => s.isFile(), () => false)
+/** Só arquivo comum: ler um FIFO plantado no `.git` penduraria o processo. */
+const readText = async (path: string): Promise<string | null> => await isFile(path) ? readFile(path, 'utf8').catch(() => null) : null
 
 /** Acha o diretório git como o próprio git faria: `.git` pasta, `.git` arquivo, bare ou pasta acima. */
 async function findGitDir(start: string): Promise<string | null> {
@@ -72,10 +73,15 @@ export async function isolateGit(repoPath: string, dest: string): Promise<Isolat
   await writeFile(join(dest, 'info', 'attributes'), '* !diff\n')
 
   await writeFile(join(dest, 'HEAD'), await readFile(join(gitDir, 'HEAD')))
-  // Sem links nem arquivos especiais: um link em refs/ faria o git percorrer o disco.
+  // Link em refs/ faria o git percorrer o disco. Pular em silêncio esconderia commits: o
+  // histórico não lido vira ressalva, nunca "limpo".
   await cp(join(common, 'refs'), join(dest, 'refs'), {
     recursive: true,
-    filter: async (src) => { const s = await lstat(src); return s.isFile() || s.isDirectory() },
+    filter: async (src) => {
+      const s = await lstat(src)
+      if (s.isFile() || s.isDirectory()) return true
+      throw new SkippedCheck('o repositório guarda refs por link simbólico — histórico NÃO escaneado', true)
+    },
   })
   for (const file of ['packed-refs', 'shallow']) {
     if (await isFile(join(common, file))) await writeFile(join(dest, file), await readFile(join(common, file)))
