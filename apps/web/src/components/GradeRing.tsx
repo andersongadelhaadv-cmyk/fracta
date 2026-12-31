@@ -12,7 +12,7 @@ export function GradeRing({ grade, score, size = 128 }: { grade: ScanGrade | nul
 
   return (
     <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+      <svg width={size} height={size} className="-rotate-90" aria-hidden>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border-strong)" strokeWidth={stroke} />
         {!inconclusive && (
           <circle
@@ -35,8 +35,8 @@ export function GradeRing({ grade, score, size = 128 }: { grade: ScanGrade | nul
         <span className="font-mono font-semibold leading-none" style={{ color, fontSize: size * 0.42 }}>
           {grade ?? '—'}
         </span>
-        {!inconclusive && <span className="mt-1 font-mono text-xs text-muted">{score}/100</span>}
-        {inconclusive && <span className="mt-1 font-mono text-[10px] uppercase tracking-wide text-faint">não avaliado</span>}
+        {!inconclusive && <span className="mt-1 font-mono text-[13px] text-muted">{score}/100</span>}
+        {inconclusive && <span className="mt-1 font-mono text-xs text-muted">não avaliado</span>}
       </div>
     </div>
   )

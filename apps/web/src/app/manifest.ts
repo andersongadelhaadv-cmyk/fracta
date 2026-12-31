@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Fracta — scanner de segurança e LGPD',
     short_name: 'Fracta',
     description:
-      'Scanner passivo de segurança e LGPD para SaaS. Nota A–F na hora, detecção determinística, sem cadastro.',
+      'Scanner gratuito de segurança e LGPD para sites. Nota de A a F em segundos, sem cadastro.',
     start_url: '/',
     display: 'standalone',
     background_color: '#0a0b0d',

@@ -1,17 +1,21 @@
-const STEPS = ['URL', 'SSRF guard', 'HEADERS · TLS · cookies · LGPD', 'nota A–F', 'link compartilhável']
+const STEPS = [
+  { title: 'Você informa o endereço', text: 'Sem cadastro e sem instalar nada.' },
+  { title: 'Lemos o que é público', text: 'A página, os cookies e as configurações visíveis a qualquer visitante.' },
+  { title: 'Aplicamos regras fixas', text: 'Nenhuma IA decide a nota. O que não dá para verificar fica marcado.' },
+  { title: 'Você recebe nota e correções', text: 'De A a F, num relatório com link para compartilhar.' },
+]
 
-/** Diagrama "como funciona" — mono, técnico, não decorativo. */
+/** "Como funciona" em quatro passos. */
 export function Pipeline() {
   return (
-    <div className="overflow-x-auto">
-      <div className="flex min-w-max items-center gap-2 font-mono text-xs">
-        {STEPS.map((s, i) => (
-          <div key={s} className="flex items-center gap-2">
-            <span className="rounded border border-border bg-surface px-3 py-2 text-muted">{s}</span>
-            {i < STEPS.length - 1 && <span className="text-accent">→</span>}
-          </div>
-        ))}
-      </div>
-    </div>
+    <ol className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+      {STEPS.map((s, i) => (
+        <li key={s.title} className="border-t border-border-strong pt-4">
+          <span className="font-mono text-sm text-accent" aria-hidden>{i + 1}</span>
+          <p className="mt-2 font-medium text-text">{s.title}</p>
+          <p className="mt-1 text-[15px] leading-relaxed text-muted">{s.text}</p>
+        </li>
+      ))}
+    </ol>
   )
 }

@@ -85,14 +85,13 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const related = relatedPosts(post, getAllPosts())
 
   return (
-    <main className="relative min-h-screen">
+    <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([jsonLd, breadcrumb]) }} />
-
       <Header />
-
+      <main id="conteudo" tabIndex={-1} className="min-h-[60vh]">
       <article className="mx-auto max-w-2xl px-5 py-10">
         {/* breadcrumb */}
-        <nav className="font-mono text-xs text-faint">
+        <nav className="font-mono text-[13px] text-faint">
           <Link href="/blog" className="hover:text-accent">blog</Link>
           <span className="mx-2" aria-hidden>/</span>
           <span className="text-muted">{post.tags[0] ?? 'artigo'}</span>
@@ -102,7 +101,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           {post.title}
         </h1>
 
-        <div className="mt-4 flex flex-wrap items-center gap-3 font-mono text-xs text-faint">
+        <div className="mt-4 flex flex-wrap items-center gap-3 font-mono text-[13px] text-faint">
           <span>{post.author}</span>
           <span aria-hidden>·</span>
           <time dateTime={post.date}>{fmtDate(post.date)}</time>
@@ -121,13 +120,13 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         <div className="prose mt-10" dangerouslySetInnerHTML={{ __html: post.html }} />
 
         {/* CTA — converte leitura em scan */}
-        <aside className="mt-14 rounded-md border border-accent/30 bg-surface p-6">
-          <p className="font-mono text-xs uppercase tracking-wide text-accent">teste agora · grátis</p>
+        <aside className="mt-14 rounded-md border border-[var(--accent-line)] bg-surface p-6">
+          <p className="font-mono text-[13px] uppercase tracking-wide text-accent">teste agora · grátis</p>
           <p className="mt-3 text-base text-text">
             Veja a nota A–F do <span className="text-text">seu</span> site em segundos.
           </p>
-          <p className="mt-1 text-sm text-muted">
-            Headers, TLS, cookies e sinais de LGPD — detecção determinística, sem cadastro.
+          <p className="mt-1 text-[15px] text-muted">
+            Conexão segura, cookies e sinais de LGPD. Sem cadastro.
           </p>
           <div className="mt-5">
             <ScanForm />
@@ -135,7 +134,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         </aside>
 
         <nav aria-labelledby="leia-tambem" className="mt-14">
-          <h2 id="leia-tambem" className="font-mono text-xs uppercase tracking-wide text-accent">leia também</h2>
+          <h2 id="leia-tambem" className="font-mono text-[13px] uppercase tracking-wide text-accent">leia também</h2>
           <ul className="mt-4 divide-y divide-border border-y border-border">
             {related.map((p) => (
               <li key={p.slug}>
@@ -147,8 +146,8 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </ul>
         </nav>
       </article>
-
+      </main>
       <Footer />
-    </main>
+    </>
   )
 }

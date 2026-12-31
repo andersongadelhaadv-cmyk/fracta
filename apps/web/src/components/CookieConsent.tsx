@@ -38,10 +38,12 @@ const readChoice = () => readConsent(browser()) ?? 'nenhuma'
 
 /** Mesmo estilo para Aceitar e Recusar: nenhuma opção é "a certa" visualmente. */
 const BTN =
-  'rounded-md border border-border bg-surface-2 px-4 py-2 font-mono text-xs text-text hover:border-accent hover:text-accent'
+  'min-h-10 whitespace-nowrap rounded-md border border-[var(--field-border)] bg-surface-2 px-4 text-sm font-medium text-text hover:border-accent hover:text-accent'
 
 /**
- * Aviso de cookies de análise (GA4). Só aparece sozinho nas rotas públicas medidas
+ * Aviso de cookies de análise (GA4): barra `sticky` no fim do documento. Ocupa o próprio espaço,
+ * então nunca cobre o rodapé de vez, e aparecer não empurra o que já está na tela.
+ * Só aparece sozinho nas rotas públicas medidas
  * (lista de permissão em `lib/ga4.ts`); pelo link do rodapé, abre em qualquer página. O gtag.js só é baixado DEPOIS do aceite.
  */
 export function CookieConsent() {
@@ -92,16 +94,17 @@ export function CookieConsent() {
       role="dialog"
       aria-live="polite"
       aria-label="Preferências de cookies"
-      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-2xl rounded-lg border border-border bg-surface p-3 shadow-lg sm:inset-x-5 sm:p-4"
+      className="consent-bar sticky bottom-0 z-40 border-t border-border-strong bg-surface"
     >
-      <p className="text-xs leading-relaxed text-muted sm:text-sm">
+      <div className="mx-auto flex max-w-content flex-col gap-2.5 px-5 py-3 lg:flex-row lg:items-center lg:gap-8">
+      <p className="text-[13px] leading-snug text-muted lg:flex-1 lg:text-sm">
         Usamos o <span className="text-text">Google Analytics</span> só se você permitir, para contar visitas.
         Nada é enviado ao Google antes da sua escolha.{' '}
-        <Link href="/privacidade" className="text-accent hover:underline">Política de Privacidade</Link>
+        <Link href="/privacidade" className="whitespace-nowrap text-accent underline underline-offset-2 hover:no-underline">Política de Privacidade</Link>
       </p>
 
       {custom && (
-        <label className="mt-3 flex items-center gap-2 text-sm text-text">
+        <label className="flex min-h-6 items-center gap-2 text-sm text-text">
           <input
             type="checkbox"
             checked={analytics}
@@ -112,7 +115,7 @@ export function CookieConsent() {
         </label>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center gap-3 sm:mt-3">
+      <div className="flex flex-wrap items-center gap-3 lg:flex-nowrap">
         <button type="button" className={BTN} onClick={() => decide(false)}>Recusar</button>
         <button type="button" className={BTN} onClick={() => decide(true)}>Aceitar</button>
         {custom ? (
@@ -120,12 +123,13 @@ export function CookieConsent() {
         ) : (
           <button
             type="button"
-            className="font-mono text-xs text-muted underline hover:text-accent"
+            className="min-h-10 px-1 text-sm text-muted underline underline-offset-2 hover:text-text"
             onClick={() => setCustom(true)}
           >
             Escolher
           </button>
         )}
+      </div>
       </div>
     </div>
   )

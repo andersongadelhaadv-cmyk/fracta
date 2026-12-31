@@ -1,7 +1,7 @@
 import type { PassiveScanResult } from '@fracta/web-scan'
 
 const CHECK_LABEL: Record<string, string> = {
-  'security-headers': 'Headers de segurança',
+  'security-headers': 'Proteções do navegador (headers)',
   https: 'HTTPS e certificado',
   'http-redirect': 'Redirecionamento de HTTP para HTTPS',
   'cookies+lgpd': 'Cookies e sinais de LGPD',
@@ -16,24 +16,22 @@ export function Honesty({ result }: { result: PassiveScanResult }) {
   const skipped = result.checks.filter((c) => c.status === 'skipped')
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {result.verdict === 'inconclusive' && (
-        <div className="rounded-md border border-[var(--grade-na)]/40 bg-surface px-4 py-3">
-          <p className="font-mono text-xs uppercase tracking-wide text-faint">veredito: inconclusivo</p>
-          <p className="mt-1 text-sm text-muted">
-            Não conseguimos exercer o alvo (fora do ar, bloqueando, ou tempo esgotado). Isto <strong className="text-text">não</strong> quer
-            dizer que está seguro — quer dizer que <strong className="text-text">não foi verificado</strong>. Por isso não há nota.
+        <div className="rounded-md border border-[var(--na-line)] bg-surface p-5 sm:px-7">
+          <h2 className="text-lg font-semibold text-text">Não foi possível avaliar este site</h2>
+          <p className="mt-1 max-w-3xl text-[15px] leading-relaxed text-muted">
+            O site está fora do ar, bloqueou a leitura ou demorou demais. Isto <strong className="text-text">não</strong> quer
+            dizer que ele está seguro: quer dizer que <strong className="text-text">não foi verificado</strong>. Por isso não há nota.
           </p>
         </div>
       )}
       {skipped.length > 0 && (
-        <div className="rounded-md border border-border border-dashed bg-bg px-4 py-3">
-          <p className="font-mono text-xs uppercase tracking-wide text-faint">checks não executados</p>
-          <ul className="mt-1 space-y-0.5 text-sm text-muted">
+        <div className="rounded-md border border-dashed border-border-strong bg-bg p-5 sm:px-7">
+          <h2 className="text-[15px] font-medium text-text">O que não foi verificado</h2>
+          <ul className="mt-2 space-y-1 text-[15px] text-muted">
             {skipped.map((c) => (
-              <li key={c.name} className="font-mono text-xs">
-                <span className="text-faint">○</span> {CHECK_LABEL[c.name] ?? c.name} — não verificado
-              </li>
+              <li key={c.name}><span className="font-mono text-faint" aria-hidden>○</span> {CHECK_LABEL[c.name] ?? c.name}</li>
             ))}
           </ul>
         </div>

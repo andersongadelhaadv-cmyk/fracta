@@ -27,7 +27,7 @@ const data = [
     operatingSystem: 'Web',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'BRL' },
     description:
-      'Scanner web passivo grátis: headers de segurança, TLS, cookies e sinais de LGPD. Nota A–F na hora, sem cadastro.',
+      'Scanner gratuito de segurança e sinais de LGPD para sites. Nota de A a F em segundos, sem cadastro.',
     inLanguage: 'pt-BR',
   },
 ]

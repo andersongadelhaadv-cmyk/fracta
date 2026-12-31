@@ -19,11 +19,11 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   title: {
-    default: 'Fracta — scanner de segurança e LGPD para o seu SaaS',
+    default: 'Fracta — scanner de segurança e LGPD para o seu site',
     template: '%s · Fracta',
   },
   description:
-    'Analise GRÁTIS os headers de segurança, TLS, cookies e sinais de LGPD do seu site. Sem cadastro, nota A–F na hora, detecção determinística — e dizemos quando não conseguimos verificar.',
+    'Digite o endereço do seu site e veja em segundos onde ele está desprotegido e como corrigir. Nota de A a F e sinais de LGPD. Grátis e sem cadastro.',
   keywords: ['segurança', 'headers', 'TLS', 'LGPD', 'scanner', 'SaaS', 'OWASP', 'cookies'],
   authors: [{ name: 'Anderson Gadelha' }],
   openGraph: {
@@ -31,15 +31,15 @@ export const metadata: Metadata = {
     locale: 'pt_BR',
     url: SITE,
     siteName: 'Fracta',
-    title: 'Fracta — scanner de segurança e LGPD para o seu SaaS',
+    title: 'Fracta — scanner de segurança e LGPD para o seu site',
     description:
-      'Headers, TLS, cookies e LGPD-lite. Nota A–F na hora, detecção determinística, sem cadastro. Honesto: dizemos quando não conseguimos verificar.',
+      'Veja em segundos onde o seu site está desprotegido e como corrigir. Nota de A a F e sinais de LGPD. Grátis e sem cadastro.',
     images: [{ url: '/brand/og.png', width: 1200, height: 630, alt: 'Fracta — scanner passivo de segurança e LGPD' }],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Fracta — scanner de segurança e LGPD',
-    description: 'Grátis, sem cadastro. Nota A–F na hora. Detecção determinística.',
+    description: 'Veja em segundos onde o seu site está desprotegido e como corrigir. Grátis e sem cadastro.',
     images: ['/brand/og.png'],
   },
   // Prévia grande de imagem na busca; requisito para imagem grande no Google Discover.

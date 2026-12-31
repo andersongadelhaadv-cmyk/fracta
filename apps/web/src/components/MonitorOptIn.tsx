@@ -53,7 +53,7 @@ export function MonitorOptIn({ url }: { url: string }) {
 
   if (done) {
     return (
-      <div className="rounded-md border border-[var(--grade-a)]/30 bg-surface px-4 py-3 text-sm text-text" role="status">
+      <div className="rounded-md border border-[var(--good-line)] bg-surface p-5 text-[15px] leading-relaxed text-text" role="status">
         <span className="font-mono text-xs uppercase tracking-wide text-[var(--grade-a)]">falta confirmar</span>{' '}
         Enviamos um link para <span className="font-mono text-accent">{email.trim()}</span>. O monitoramento de {host(url)} começa quando você confirmar (o link vale 48 horas).
       </div>
@@ -61,8 +61,8 @@ export function MonitorOptIn({ url }: { url: string }) {
   }
 
   return (
-    <div className="rounded-md border border-border bg-surface px-4 py-4">
-      <p className="text-sm text-text">
+    <div className="rounded-md border border-border bg-surface p-5 sm:p-7">
+      <p className="text-text">
         Quer que o Fracta <span className="text-text">monitore</span> <span className="font-mono text-accent">{host(url)}</span> e te avise{' '}
         <span className="text-text">se a segurança piorar</span> (nota caiu ou surgiu achado novo)?
       </p>
@@ -74,22 +74,22 @@ export function MonitorOptIn({ url }: { url: string }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="voce@empresa.com.br"
-          className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-sm text-text placeholder:text-faint focus:border-accent focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-[var(--field-border)] bg-bg px-4 py-2.5 font-mono text-base text-text placeholder:text-faint focus:border-accent focus:outline-none"
         />
         <button
           type="submit"
           disabled={loading}
-          className="rounded-md border border-border-strong px-4 py-2 text-sm text-text hover:border-accent hover:text-accent disabled:opacity-50"
+          className="rounded-md border border-border-strong px-5 py-2.5 font-medium text-text hover:border-accent hover:text-accent disabled:opacity-50"
         >
           {loading ? 'Enviando…' : 'Monitorar'}
         </button>
       </form>
-      <label className="mt-3 flex items-start gap-2 text-[13px] leading-relaxed text-muted">
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+      <label className="mt-3 flex items-start gap-2.5 text-sm leading-relaxed text-muted">
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]" />
         <span>Autorizo o Fracta a me enviar e-mail <span className="text-text">apenas sobre regressões de segurança deste site</span>. Sem marketing, sem spam — cancelo quando quiser (LGPD).</span>
       </label>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--sev-high)]">{error}</p>}
-      <p className="mt-2 font-mono text-[11px] text-faint">
+      <p className="mt-2 text-[13px] text-faint">
         Finalidade limitada · confirmação por e-mail · veja a{' '}
         <Link href="/privacidade" className="underline hover:text-accent">Política de Privacidade</Link>.
       </p>

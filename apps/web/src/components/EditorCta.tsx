@@ -8,23 +8,22 @@ import { MCP_INSTALL_CMD } from '@/lib/config'
  */
 export function EditorCta({ hasFindings }: { hasFindings: boolean }) {
   return (
-    <div className="rounded-md border border-border bg-surface p-6">
-      <p className="font-mono text-xs uppercase tracking-wide text-accent">e agora?</p>
-      <h2 className="mt-3 text-lg font-semibold text-text">
-        {hasFindings ? 'Corrija isso direto no seu editor.' : 'Analise também o código, direto no seu editor.'}
+    <div className="rounded-md border border-border bg-surface p-5 sm:p-7">
+      <h2 className="text-xl font-semibold tracking-tight text-text">
+        {hasFindings ? 'Corrija com a ajuda do seu editor' : 'Analise também o código'}
       </h2>
-      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-        Instale o Fracta no Claude e peça{' '}
+      <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-muted">
+        Para quem programa: instale o Fracta no Claude Code e peça{' '}
         <span className="text-text">
           {hasFindings ? '“escaneie o repositório e me ajude a corrigir os headers”' : '“escaneie o repositório deste projeto”'}
         </span>
-        . Ele só lê o seu código, na sua máquina, e sugere a correção para o seu stack.
+        . A análise roda na sua máquina e só lê os arquivos. O resultado entra na conversa com o modelo de IA do editor.
       </p>
       <div className="mt-4 max-w-2xl">
         <CopyBlock text={MCP_INSTALL_CMD} />
       </div>
-      <Link href="/mcp" className="mt-4 inline-block font-mono text-sm text-accent hover:underline">
-        como funciona o MCP + CLI →
+      <Link href="/mcp" className="mt-3 inline-block py-1 text-[15px] text-accent hover:underline">
+        Ver como funciona →
       </Link>
     </div>
   )

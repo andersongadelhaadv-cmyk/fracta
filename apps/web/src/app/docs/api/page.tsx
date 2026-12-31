@@ -26,11 +26,13 @@ const ERRORS = [
   ['400', 'invalid_url', 'não foi possível validar a URL'],
   ['400', 'url_refused', 'URL malformada, endereço interno, porta bloqueada ou domínio que não existe'],
   ['404', 'not_found', 'o relatório não existe ou expirou'],
+  ['405', 'method_not_allowed', 'o endereço existe, mas não aceita esse método; veja o cabeçalho Allow'],
   ['429', 'rate_limited', 'seu IP atingiu o limite'],
   ['429', 'target_rate_limited', 'o site foi analisado vezes demais, por qualquer pessoa'],
   ['500', 'internal_error', 'erro interno do Fracta'],
   ['502', 'scan_failed', 'a análise falhou do nosso lado'],
   ['503', 'busy', 'muitas análises ao mesmo tempo, no site todo ou suas (máximo de 3 por IP)'],
+  ['503', 'dns_unavailable', 'o DNS do endereço não respondeu; tente de novo em instantes'],
 ] as const
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -46,16 +48,17 @@ const Code = ({ children }: { children: React.ReactNode }) => <code className="b
 
 export default function ApiDocs() {
   return (
-    <main className="relative min-h-screen">
+    <>
       <Header />
+      <main id="conteudo" tabIndex={-1} className="min-h-[60vh]">
       <article className="mx-auto max-w-3xl px-5 py-10">
-        <p className="font-mono text-xs uppercase tracking-wide text-accent">api v1 · grátis · sem chave</p>
+        <p className="font-mono text-[13px] uppercase tracking-wide text-accent">api v1 · grátis · sem chave</p>
         <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight text-text sm:text-4xl">
           A nota de segurança de um site, em JSON.
         </h1>
         <p className="mt-5 text-lg leading-relaxed text-muted">
-          Envie uma URL pública e receba nota, pontuação e cada achado com a correção. É o mesmo motor do site, só com
-          requisições passivas.
+          Envie uma URL pública e receba nota, pontuação e cada achado com a correção. É o mesmo motor do site, e só
+          lê páginas públicas.
         </p>
         <div className="mt-8"><CopyBlock text={CURL} /></div>
 
@@ -97,7 +100,7 @@ export default function ApiDocs() {
 
         <Section title="Erros">
           <p>Todo erro da API vem como <Code>{'{ "error": { "code", "message" } }'}</Code>. Programe contra o <Code>code</Code>; a mensagem pode mudar. Um erro 5xx sem JSON veio da rede entre você e o Fracta.</p>
-          <ul className="divide-y divide-border border-y border-border text-sm">
+          <ul className="divide-y divide-border border-y border-border text-[15px]">
             {ERRORS.map(([status, code, desc]) => (
               <li key={code} className="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[3rem_12rem_1fr]">
                 <span className="font-mono text-faint">{status}</span>
@@ -110,6 +113,7 @@ export default function ApiDocs() {
 
         <Section title="Regras de uso">
           <ul className="list-disc space-y-2 pl-5">
+            <li>Endereço de rede interna é recusado (proteção contra SSRF): o IP é conferido em cada conexão, inclusive depois de redirecionamento.</li>
             <li>Só lemos páginas públicas, com poucas requisições, mas analise sites seus ou que você tenha motivo legítimo para avaliar.</li>
             <li>Todo relatório pode ser lido por quem tiver o link. Não mande URLs com dados pessoais.</li>
             <li>Nota A não garante que o site é seguro nem que cumpre a LGPD. Isto não é pentest nem parecer jurídico.</li>
@@ -121,7 +125,8 @@ export default function ApiDocs() {
           </p>
         </Section>
       </article>
+      </main>
       <Footer />
-    </main>
+    </>
   )
 }

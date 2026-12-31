@@ -12,7 +12,7 @@ export function CopyButton({
   text,
   label = 'copiar',
   failHint = 'copie à mão',
-  className = 'rounded border border-border px-2.5 py-1 font-mono text-xs text-muted transition-colors hover:border-accent hover:text-accent',
+  className = 'rounded border min-h-8 border-border-strong px-2.5 py-1 font-mono text-[13px] text-muted transition-colors hover:border-accent hover:text-accent',
 }: { text: string; label?: string; failHint?: string; className?: string }) {
   const [state, setState] = useState<State>('idle')
 
