@@ -71,9 +71,11 @@ jobs:
           no_ar() { curl -fsS -m 3 http://127.0.0.1:3850/api/health 2>/dev/null | grep -o '"commit":"[0-9a-f]*"' | cut -d'"' -f4 || true; }
           # Sobe a imagem marcada como latest e espera o commit certo responder. Devolve os segundos.
           trocar() {
-            local t0=$SECONDS
+            local t0=$SECONDS e
             docker tag "$1" "$IMG:latest"
-            docker compose up -d </dev/null >/dev/null || return 1
+            # Saída guardada, não transmitida: com a conexão caída, o compose morreria ao escrever
+            # o progresso, antes de trocar o contêiner.
+            e=$(docker compose up -d </dev/null 2>&1) || { printf '%s\n' "$e" >&2; return 1; }
             while [ $((SECONDS - t0)) -lt 60 ]; do
               if [ "$(no_ar)" = "$2" ]; then echo "$((SECONDS - t0))"; return 0; fi
               sleep 1
