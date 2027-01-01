@@ -1,0 +1,134 @@
+name: Ensaio de volta de versão (fracta.pro)
+
+# Prova que dá para voltar o site a uma versão anterior e retornar à atual. Só roda na mão.
+# O site fica fora por alguns segundos, duas vezes, e termina na versão em que estava.
+on:
+  workflow_dispatch:
+    inputs:
+      anterior:
+        description: 'Commit completo (40 letras e números) de uma versão já publicada'
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+# O mesmo grupo do deploy: os dois nunca rodam juntos.
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/fracta-web
+
+jobs:
+  ensaio:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Conferir o commit pedido
+        env:
+          ANTERIOR: ${{ inputs.anterior }}
+        run: |
+          [[ "$ANTERIOR" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::informe o commit completo"; exit 1; }
+
+      - name: Anotar a versão no ar
+        id: inicio
+        run: |
+          c=$(curl -fsS -m 20 https://fracta.pro/api/health | jq -er .commit)
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: Configure SSH
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.WEB_VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.WEB_VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+            exit 0
+          fi
+          echo "::warning::WEB_VPS_KNOWN_HOSTS não configurado: a identidade da VPS NÃO foi conferida."
+          for i in 1 2 3 4 5; do
+            ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts && break
+            sleep $((i * 10))
+          done
+          test -s ~/.ssh/known_hosts || { echo "::error::ssh-keyscan falhou 5x"; exit 1; }
+
+      - name: Voltar a versão e retornar
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o ServerAliveInterval=15 root@${{ secrets.WEB_VPS_HOST }} bash -s <<'EOF'
+          { # o bash lê o bloco inteiro antes de executar: queda da conexão não corta o script no meio
+          set -euo pipefail
+          cd /opt/apps/fracta-web
+          IMG='${{ env.IMAGE }}'
+          ANTES='${{ inputs.anterior }}'
+
+          no_ar() { curl -fsS -m 3 http://127.0.0.1:3850/api/health 2>/dev/null | grep -o '"commit":"[0-9a-f]*"' | cut -d'"' -f4 || true; }
+          # Sobe a imagem marcada como latest e espera o commit certo responder. Devolve os segundos.
+          trocar() {
+            local t0=$SECONDS
+            docker tag "$1" "$IMG:latest"
+            docker compose up -d </dev/null >/dev/null || return 1
+            while [ $((SECONDS - t0)) -lt 60 ]; do
+              if [ "$(no_ar)" = "$2" ]; then echo "$((SECONDS - t0))"; return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+
+          ATUAL=$(no_ar)
+          [ -n "$ATUAL" ] || { echo "::error::o site não respondeu antes do ensaio; nada foi mudado"; exit 1; }
+          [ "$ATUAL" != "$ANTES" ] || { echo "::error::essa já é a versão no ar; nada foi mudado"; exit 1; }
+          C=$(docker compose ps -q web </dev/null)
+          ID=$(docker inspect --format '{{.Image}}' "$C")
+
+          DC=$(mktemp -d)
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker --config "$DC" login ghcr.io -u "${{ github.actor }}" --password-stdin >/dev/null 2>&1
+          baixou=1
+          docker --config "$DC" pull -q "$IMG:$ANTES" </dev/null >/dev/null || baixou=0
+          rm -rf "$DC"
+          [ "$baixou" = 1 ] || { echo "::error::a imagem anterior não foi baixada; nada foi mudado"; exit 1; }
+
+          # Protege a imagem atual: sem nome, uma limpeza do Docker poderia apagá-la no meio.
+          docker tag "$ID" fracta-web:atual
+          # Saia como sair daqui em diante, o site volta para a versão atual.
+          retornar() {
+            local cod=$?
+            trap - EXIT
+            trap '' HUP INT TERM PIPE
+            if s=$(trocar fracta-web:atual "$ATUAL") || s=$(trocar fracta-web:atual "$ATUAL"); then
+              echo "RETORNO: ok em ${s}s, commit $ATUAL"
+              docker rmi fracta-web:atual >/dev/null
+            else
+              echo "::error::o retorno à versão atual FALHOU: publique de novo pelo workflow de deploy"
+              cod=1
+            fi
+            exit "$cod"
+          }
+          trap retornar EXIT
+          trap 'exit 1' HUP INT TERM
+
+          echo "ANTES: commit $ATUAL"
+          if s=$(trocar "$IMG:$ANTES" "$ANTES"); then
+            echo "VOLTA: ok em ${s}s, commit $ANTES"
+          else
+            echo "::error::a versão anterior não respondeu em 60 s"
+            exit 1
+          fi
+          exit 0
+          }
+          EOF
+
+      - name: Conferir de fora
+        if: always() && steps.inicio.outputs.commit != ''
+        env:
+          INICIO: ${{ steps.inicio.outputs.commit }}
+        run: |
+          curl -fsS -m 20 --retry 5 --retry-all-errors https://fracta.pro/api/health | tee saude.json
+          jq -e --arg c "$INICIO" '.store == "up" and .commit == $c' saude.json >/dev/null \
+            || { echo "::error::o site não está na versão em que começou"; exit 1; }
