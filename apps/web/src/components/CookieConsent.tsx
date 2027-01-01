@@ -66,7 +66,9 @@ export function CookieConsent() {
   // Link "Preferências de cookies" reabre o aviso mostrando a escolha atual.
   useEffect(() => {
     const reopen = () => {
-      opener.current = document.activeElement as HTMLElement | null
+      // No Safari, clicar num botão não lhe dá foco: o ativo é o body, que não serve de volta.
+      const active = document.activeElement as HTMLElement | null
+      opener.current = active === document.body ? null : active
       setSaved(false)
       setAnalytics(readConsent(browser()) === 'granted')
       setCustom(true)
@@ -97,10 +99,13 @@ export function CookieConsent() {
   // rever a escolha vale em qualquer página. O aceite ali só grava; `syncAnalytics` barra o GA4.
   const open = reopened || (choice === 'nenhuma' && isTrackedPath(pathname))
   if (!GA4_ENABLED) return null
-  if (!open) return <p role="status" className="sr-only">{saved ? 'Preferência de cookies salva.' : ''}</p>
+  // Sempre montado: leitor de tela só anuncia o texto que entra num status já existente.
+  const status = <p role="status" className="sr-only">{saved ? 'Preferência de cookies salva.' : ''}</p>
 
   return (
-    <div
+    <>
+    {status}
+    {open && <div
       role="region"
       aria-live="polite"
       aria-label="Preferências de cookies"
@@ -142,7 +147,8 @@ export function CookieConsent() {
         )}
       </div>
       </div>
-    </div>
+    </div>}
+    </>
   )
 }
 

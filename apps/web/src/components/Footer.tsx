@@ -68,7 +68,7 @@ export function Footer() {
           <p className="text-faint">© 2026 PreviusIA · feito no Brasil</p>
           <div className="flex flex-wrap items-center gap-x-6 text-muted">
             <Link href="/privacidade" className={LINK}>Política de Privacidade</Link>
-            <CookiePreferencesLink className={LINK} />
+            <CookiePreferencesLink className={`${LINK} [@media(pointer:coarse)]:min-h-11`} />
           </div>
         </div>
       </div>

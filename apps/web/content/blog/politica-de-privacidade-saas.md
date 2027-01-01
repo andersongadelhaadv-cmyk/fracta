@@ -4,7 +4,7 @@ seoTitle: "Política de Privacidade para SaaS: o que a LGPD exige"
 description: "O que a política de privacidade LGPD precisa informar de verdade no seu SaaS: finalidade, base legal, direitos do titular e o canal do encarregado."
 slug: "politica-de-privacidade-saas"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2027-01-01"
 author: "Anderson Gadelha"
 tags: ["lgpd", "política de privacidade", "saas"]
 keyword: "política de privacidade lgpd"

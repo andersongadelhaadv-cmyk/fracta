@@ -4,7 +4,7 @@ seoTitle: "LGPD para SaaS: o checklist mínimo"
 description: "Checklist prático de LGPD para SaaS: base legal, política, direitos do titular, DPO, contratos e cookies. O mínimo para reduzir risco com a ANPD."
 slug: "lgpd-saas-checklist"
 date: "2026-06-30"
-updated: "2026-12-25"
+updated: "2027-01-01"
 author: "Anderson Gadelha"
 tags: ["lgpd", "saas", "anpd"]
 keyword: "lgpd para saas"
@@ -74,7 +74,7 @@ A política de privacidade não é enfeite de rodapé. O Art. 9º dá ao titular
 
 Política copiada de concorrente é um risco: ela descreve o tratamento *deles*, não o seu. Se você usa um analytics que o texto não menciona, a política já está mentindo.
 
-A existência (e a acessibilidade) de uma política de privacidade é justamente um dos sinais que dá para checar de fora. No **[Fracta](https://fracta.pro)** — scanner web passivo grátis — você vê em segundos se o seu site expõe uma política acessível, quais rastreadores de terceiros estão carregando e se há cookies não-essenciais antes do consentimento. É um diagnóstico de *sinais*, não um substituto da adequação jurídica, mas mostra rápido o que está visível para qualquer um (inclusive para a ANPD).
+A existência (e a acessibilidade) de uma política de privacidade é justamente um dos sinais que dá para checar de fora. No **[Fracta](https://fracta.pro)** — scanner web passivo grátis — você vê em segundos se o seu site expõe uma política acessível, quais rastreadores de terceiros aparecem no HTML e quais cookies não-essenciais o servidor grava logo na primeira visita. A análise não executa JavaScript, então não vê o que só um script carrega depois. É um diagnóstico de *sinais*, não um substituto da adequação jurídica, mas mostra rápido o que está visível para qualquer um (inclusive para a ANPD).
 
 ### 3. Canal de direitos do titular (Art. 18) — Crítico
 
@@ -156,7 +156,7 @@ Para a maioria dos SaaS em estágio inicial, o risco mais provável não é a mu
 
 Se você só puder fazer três coisas esta semana: **mapeie suas bases legais (item 1)**, **publique uma política de privacidade honesta (item 2)** e **divulgue o contato do encarregado (item 4)**. São os gaps mais visíveis e os mais baratos de fechar.
 
-Para checar o que está exposto agora, o **[Fracta](https://fracta.pro)** roda um scan passivo e te dá uma nota A–F na hora, sem cadastro: ele avalia sinais de segurança e **sinais passivos de LGPD** — existência de política acessível, rastreadores de terceiros e cookies não-essenciais. Uma nota boa não significa que você está adequado à LGPD: contratos, bases legais e processos internos não aparecem de fora.
+Para checar o que está exposto agora, o **[Fracta](https://fracta.pro)** roda um scan passivo e te dá uma nota A–F na hora, sem cadastro: ele avalia sinais de segurança e **sinais passivos de LGPD** — existência de política acessível, rastreadores de terceiros no HTML e cookies não-essenciais gravados pelo servidor. Uma nota boa não significa que você está adequado à LGPD: contratos, bases legais e processos internos não aparecem de fora.
 
 Seja claro consigo mesmo sobre o limite: **o Fracta mede sinais, não substitui adequação jurídica completa**. Um "A" no scanner não é um certificado de conformidade — é a evidência de que a superfície está limpa. O trabalho de base legal, contratos e processos (os itens 1, 5, 8 e 9) vive abaixo do que qualquer scanner vê.
 

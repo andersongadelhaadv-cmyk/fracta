@@ -4,7 +4,7 @@ seoTitle: "Transferência internacional de dados na LGPD"
 description: "Quase todo SaaS brasileiro faz transferência internacional de dados sem saber. Veja o que o Art. 33 exige, o que mudou para a União Europeia em 2026 e como fechar esse gap."
 slug: "transferencia-internacional-dados-lgpd"
 date: "2026-06-30"
-updated: "2026-12-25"
+updated: "2027-01-01"
 author: "Anderson Gadelha"
 tags: ["lgpd", "transferência internacional", "saas"]
 keyword: "transferência internacional de dados lgpd"
