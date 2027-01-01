@@ -40,7 +40,7 @@ export const RESPONSE = `{
   "finalUrl": null,
   "verdict": "ok",
   "grade": "E",
-  "score": 31,
+  "score": 33,
   "checks": [{ "name": "security-headers", "status": "ok" }],
   "findings": [
     {

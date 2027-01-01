@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 
 function host(url: string): string {
@@ -16,18 +16,22 @@ export function MonitorOptIn({ url }: { url: string }) {
   const [email, setEmail] = useState('')
   const [consent, setConsent] = useState(false)
   const [done, setDone] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ text: string; field?: 'email' | 'consent' } | null>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const consentRef = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     const value = email.trim()
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) {
-      setError('Informe um e-mail válido.')
+      setError({ text: 'Informe um e-mail válido. Exemplo: voce@empresa.com.br', field: 'email' })
+      emailRef.current?.focus()
       return
     }
     if (!consent) {
-      setError('Marque o consentimento para assinar o monitoramento.')
+      setError({ text: 'Marque a autorização para receber o alerta.', field: 'consent' })
+      consentRef.current?.focus()
       return
     }
     setLoading(true)
@@ -40,12 +44,12 @@ export function MonitorOptIn({ url }: { url: string }) {
       })
       if (!res.ok) {
         const d = await res.json().catch(() => ({}))
-        setError(d.error ?? 'Não foi possível assinar agora.')
+        setError({ text: d.error ?? 'Não foi possível ativar o alerta agora.' })
         return
       }
       setDone(true)
     } catch {
-      setError('Falha de rede. Tente novamente.')
+      setError({ text: 'Falha de rede. Tente novamente.' })
     } finally {
       setLoading(false)
     }
@@ -70,11 +74,14 @@ export function MonitorOptIn({ url }: { url: string }) {
         <label htmlFor="monitor-email" className="sr-only">Seu e-mail</label>
         <input
           id="monitor-email"
+          ref={emailRef}
+          aria-invalid={error?.field === 'email'}
+          aria-describedby={error?.field === 'email' ? 'monitor-error' : undefined}
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="voce@empresa.com.br"
-          className="min-w-0 flex-1 rounded-md border border-[var(--field-border)] bg-bg px-4 py-2.5 font-mono text-base text-text placeholder:text-faint focus:border-accent focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-[var(--field-border)] bg-bg px-4 py-2.5 font-mono text-base text-text placeholder:text-faint focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
         />
         <button
           type="submit"
@@ -84,11 +91,11 @@ export function MonitorOptIn({ url }: { url: string }) {
           {loading ? 'Enviando…' : 'Monitorar'}
         </button>
       </form>
-      <label className="mt-3 flex items-start gap-2.5 text-sm leading-relaxed text-muted">
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]" />
+      <label className="mt-3 flex [@media(pointer:coarse)]:min-h-11 items-start gap-2.5 text-sm leading-relaxed text-muted">
+        <input ref={consentRef} type="checkbox" aria-invalid={error?.field === 'consent'} aria-describedby={error?.field === 'consent' ? 'monitor-error' : undefined} checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]" />
         <span>Autorizo o Fracta a me enviar e-mail <span className="text-text">apenas sobre regressões de segurança deste site</span>. Sem marketing, sem spam — cancelo quando quiser (LGPD).</span>
       </label>
-      {error && <p role="alert" className="mt-2 text-sm text-[var(--sev-high)]">{error}</p>}
+      {error && <p id="monitor-error" role="alert" className="mt-2 text-sm text-[var(--sev-high)]">{error.text}</p>}
       <p className="mt-2 text-[13px] text-faint">
         Finalidade limitada · confirmação por e-mail · veja a{' '}
         <Link href="/privacidade" className="underline hover:text-accent">Política de Privacidade</Link>.

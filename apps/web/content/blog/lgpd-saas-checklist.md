@@ -116,7 +116,7 @@ Cookies e rastreadores **estritamente necessários** (sessão, segurança) não 
 
 O erro clássico: o banner aparece, mas os scripts de rastreamento **já carregaram antes de o usuário clicar**. Isso esvazia o consentimento. O mínimo é: rastreador não-essencial só dispara *depois* do "aceitar".
 
-Esse é outro sinal verificável de fora. O **[scanner do Fracta](https://fracta.pro)** lista os rastreadores de terceiros que o seu site carrega e ajuda a flagrar quando algo não-essencial sobe antes do consentimento — um sintoma comum de banner decorativo.
+Esse é outro sinal verificável de fora. O **[scanner do Fracta](https://fracta.pro)** aponta os rastreadores conhecidos que estão no HTML da página. Para ver o que dispara antes do consentimento, sintoma comum de banner decorativo, o comando [`verify`](/mcp) abre o site num navegador real.
 
 Como corrigir na prática: [banner de cookies que cumpre a LGPD](/blog/banner-de-cookies-lgpd).
 

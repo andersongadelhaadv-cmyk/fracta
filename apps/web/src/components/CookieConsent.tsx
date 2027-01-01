@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { GA4_ENABLED, isTrackedPath } from '@/lib/ga4'
@@ -38,7 +38,7 @@ const readChoice = () => readConsent(browser()) ?? 'nenhuma'
 
 /** Mesmo estilo para Aceitar e Recusar: nenhuma opção é "a certa" visualmente. */
 const BTN =
-  'min-h-10 whitespace-nowrap rounded-md border border-[var(--field-border)] bg-surface-2 px-4 text-sm font-medium text-text hover:border-accent hover:text-accent'
+  'min-h-10 [@media(pointer:coarse)]:min-h-11 whitespace-nowrap rounded-md border border-[var(--field-border)] bg-surface-2 px-4 text-sm font-medium text-text hover:border-accent hover:text-accent'
 
 /**
  * Aviso de cookies de análise (GA4): barra `sticky` no fim do documento. Ocupa o próprio espaço,
@@ -53,6 +53,8 @@ export function CookieConsent() {
   const choice = useSyncExternalStore(subscribeChoice, readChoice, () => 'ssr')
   const [reopened, setReopened] = useState(false)
   const [custom, setCustom] = useState(false)
+  const [saved, setSaved] = useState(false) // só para leitor de tela
+  const opener = useRef<HTMLElement | null>(null)
   const [analytics, setAnalytics] = useState(false) // caixa de análise começa DESMARCADA
 
   // Montagem e cada troca de rota: sem aceite, não faz nada.
@@ -64,6 +66,8 @@ export function CookieConsent() {
   // Link "Preferências de cookies" reabre o aviso mostrando a escolha atual.
   useEffect(() => {
     const reopen = () => {
+      opener.current = document.activeElement as HTMLElement | null
+      setSaved(false)
       setAnalytics(readConsent(browser()) === 'granted')
       setCustom(true)
       setReopened(true)
@@ -80,6 +84,11 @@ export function CookieConsent() {
       notifyChoice()
       setReopened(false)
       setCustom(false)
+      setSaved(true)
+      // O botão clicado some: sem isto, o foco cairia no começo da página.
+      const back = opener.current ?? document.getElementById('conteudo')
+      opener.current = null
+      back?.focus({ preventScroll: true })
     },
     [pathname],
   )
@@ -87,11 +96,12 @@ export function CookieConsent() {
   // Fora das rotas medidas o aviso não aparece sozinho, mas o link do rodapé sempre o abre:
   // rever a escolha vale em qualquer página. O aceite ali só grava; `syncAnalytics` barra o GA4.
   const open = reopened || (choice === 'nenhuma' && isTrackedPath(pathname))
-  if (!GA4_ENABLED || !open) return null
+  if (!GA4_ENABLED) return null
+  if (!open) return <p role="status" className="sr-only">{saved ? 'Preferência de cookies salva.' : ''}</p>
 
   return (
     <div
-      role="dialog"
+      role="region"
       aria-live="polite"
       aria-label="Preferências de cookies"
       className="consent-bar sticky bottom-0 z-40 border-t border-border-strong bg-surface"
@@ -107,6 +117,7 @@ export function CookieConsent() {
         <label className="flex min-h-6 items-center gap-2 text-sm text-text">
           <input
             type="checkbox"
+            autoFocus // a caixa vem antes dos botões: é por ela que a escolha começa
             checked={analytics}
             onChange={e => setAnalytics(e.target.checked)}
             className="h-4 w-4 accent-[var(--accent)]"
@@ -123,7 +134,7 @@ export function CookieConsent() {
         ) : (
           <button
             type="button"
-            className="min-h-10 px-1 text-sm text-muted underline underline-offset-2 hover:text-text"
+            className="min-h-10 [@media(pointer:coarse)]:min-h-11 px-1 text-sm text-muted underline underline-offset-2 hover:text-text"
             onClick={() => setCustom(true)}
           >
             Escolher

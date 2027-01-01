@@ -8,8 +8,11 @@ import { MonitorOptIn } from './MonitorOptIn'
 import { BadgeEmbed } from './BadgeEmbed'
 import { EditorCta } from './EditorCta'
 import { CopyButton } from './CopyButton'
+import { ShareReport } from './ShareReport'
 import { SummaryPanel } from './SummaryPanel'
 import { summarize, type ReportSummary } from '@/lib/report-summary'
+import { shareMessage } from '@/lib/share-message'
+import { SITE_URL } from '@/lib/config'
 import { toApiReport } from '@/lib/api-v1'
 import { REMOVAL_DAYS, removalMailto } from '@/lib/contact'
 import { sevColor, sortBySeverity, severityCounts } from '@/lib/grade-ui'
@@ -64,6 +67,13 @@ export function ReportView({ result, shareId, summary = summarize(result) }: { r
               </span>
             ))}
           </div>
+          {shareId && (
+            <ShareReport
+              url={`${SITE_URL}/r/${shareId}`}
+              title={`Relatório de segurança de ${host(result.url)}`}
+              message={shareMessage(host(result.url), result, summary, `${SITE_URL}/r/${shareId}`)}
+            />
+          )}
           {shareId && (
             <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
               <a href={`/api/v1/reports/${shareId}`} className="py-1 text-accent hover:underline">Ver em JSON</a>

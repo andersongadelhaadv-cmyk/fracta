@@ -63,7 +63,7 @@ export default function Privacidade() {
         </Section>
 
         <Section title="Remoção de relatório">
-          <p>É o dono do site analisado? <a href={removalMailto()} className="text-accent hover:underline">Peça a remoção do relatório</a> pelo e-mail {PRIVACY_EMAIL}, com o link do relatório. Tiramos do ar em até {REMOVAL_DAYS} dias.</p>
+          <p>É o dono do site analisado? <a href={removalMailto()} className="text-accent underline hover:no-underline">Peça a remoção do relatório</a> pelo e-mail {PRIVACY_EMAIL}, com o link do relatório. Tiramos do ar em até {REMOVAL_DAYS} dias.</p>
         </Section>
 
         <Section title="Para que usamos">
@@ -102,11 +102,11 @@ export default function Privacidade() {
         </Section>
 
         <Section title="Seus direitos (LGPD art. 18)">
-          <p>Você pode solicitar confirmação e acesso, correção, anonimização ou eliminação dos seus dados, portabilidade, e revogação do consentimento. Para exercer, escreva para <a href={`mailto:${PRIVACY_EMAIL}`} className="text-accent hover:underline">{PRIVACY_EMAIL}</a>.</p>
+          <p>Você pode solicitar confirmação e acesso, correção, anonimização ou eliminação dos seus dados, portabilidade, e revogação do consentimento. Para exercer, escreva para <a href={`mailto:${PRIVACY_EMAIL}`} className="text-accent underline hover:no-underline">{PRIVACY_EMAIL}</a>.</p>
         </Section>
 
         <Section title="Encarregado (DPO) e contato">
-          <p>Dúvidas ou solicitações sobre privacidade: <a href={`mailto:${PRIVACY_EMAIL}`} className="text-accent hover:underline">{PRIVACY_EMAIL}</a>.</p>
+          <p>Dúvidas ou solicitações sobre privacidade: <a href={`mailto:${PRIVACY_EMAIL}`} className="text-accent underline hover:no-underline">{PRIVACY_EMAIL}</a>.</p>
         </Section>
       </article>
       </main>

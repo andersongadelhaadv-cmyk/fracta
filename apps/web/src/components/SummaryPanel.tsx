@@ -21,7 +21,9 @@ function planNote({ kind, fixes, pending }: FixPlan, score: number | null): stri
   if (kind === 'severity') return pending > fixes.length ? 'São as mais graves entre as encontradas.' : null
   const all = fixes.length === 1 ? 'a correção feita' : `as ${NUMBER[fixes.length]} feitas`
   const together = fixes.length > 1 && fixes.some((f) => f.gain === undefined) ? ' Os pontos valem para o conjunto: uma a uma, a nota pode subir menos.' : ''
-  return `Conta feita com as regras da própria nota, com ${all} por completo e o resto do site igual.${together}`
+  const shuffled = fixes.some((f, i) => i > 0 && (f.gain ?? 0) > (fixes[i - 1].gain ?? 0))
+  const order = shuffled ? 'A lista segue a gravidade, não os pontos. ' : ''
+  return `${order}Conta feita com as regras da própria nota, com ${all} por completo e o resto do site igual.${together}`
 }
 
 function Mark({ when, grade, score }: { when: string; grade: ScanGrade; score: number }) {

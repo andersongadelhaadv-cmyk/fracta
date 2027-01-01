@@ -222,7 +222,7 @@ export async function validateScanUrl(
     if (DNS_UNAVAILABLE.has((e as NodeJS.ErrnoException | null)?.code ?? '')) {
       throw new DnsUnavailableError(`Não foi possível consultar o DNS agora: ${host}`)
     }
-    throw new SsrfError(`Não foi possível resolver o host: ${host}`)
+    throw new SsrfError(`Endereço não encontrado: ${host}. Confira se está escrito certo`)
   }
   if (addrs.length === 0) {
     throw new SsrfError(`Host sem endereço resolvível: ${host}`)

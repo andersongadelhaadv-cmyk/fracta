@@ -112,9 +112,9 @@ export default function McpPage() {
                   </More>
                   <More summary="Claude Desktop, Cursor e outros clientes">
                     <p className={BODY}>macOS e Linux:</p>
-                    <CopyBlock text={MCP_JSON_CONFIG} />
+                    <CopyBlock text={MCP_JSON_CONFIG} name="configuração do editor" />
                     <p className={BODY}>Windows:</p>
-                    <CopyBlock text={MCP_JSON_CONFIG_WIN} />
+                    <CopyBlock text={MCP_JSON_CONFIG_WIN} name="configuração do editor no Windows" />
                   </More>
                   <More summary="Instalação global, sem download a cada início">
                     <CopyBlock text="npm i -g fractascan-mcp" />
@@ -204,7 +204,7 @@ export default function McpPage() {
             <ul className="mt-8 max-w-2xl space-y-6">
               {([
                 ['npx fractascan url https://meusite.com.br', <>Dá a nota de A a F, sem configuração.</>],
-                ['npx fractascan docs --docs-path ./', <>Confere a documentação do repositório.</>],
+                ['npx fractascan docs --docs-path ./', <>Confere a documentação do repositório. Precisa do <code className={CODE}>targets.yaml</code>: crie um com <code className={CODE}>npx fractascan init</code>.</>],
                 ['npx fractascan scan --target meu-saas --fail-on critical,high', <>Análise completa do alvo descrito no <code className={CODE}>targets.yaml</code>.</>],
                 ['npx fractascan verify https://meusite.com.br', <>Mostra rastreadores antes do consentimento. Usa um navegador: instale antes com <code className={CODE}>npm i -g fractascan playwright-core</code> e tenha o Chrome no sistema.</>],
               ] as Array<[string, React.ReactNode]>).map(([cmd, text]) => (

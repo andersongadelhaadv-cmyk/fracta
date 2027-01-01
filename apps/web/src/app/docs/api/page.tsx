@@ -60,10 +60,10 @@ export default function ApiDocs() {
           Envie uma URL pública e receba nota, pontuação e cada achado com a correção. É o mesmo motor do site, e só
           lê páginas públicas.
         </p>
-        <div className="mt-8"><CopyBlock text={CURL} /></div>
+        <div className="mt-8"><CopyBlock text={CURL} name="exemplo em curl" /></div>
 
         <Section title="Resposta">
-          <CopyBlock text={RESPONSE} />
+          <CopyBlock text={RESPONSE} name="exemplo de resposta" />
           <ul className="list-disc space-y-2 pl-5">
             <li><Code>verdict: &quot;inconclusive&quot;</Code> significa que não deu para avaliar o site. Nesse caso, <Code>grade</Code> e <Code>score</Code> vêm nulos. Não trate como aprovado.</li>
             <li><Code>checks</Code> mostra o que rodou. Um check <Code>skipped</Code> não foi verificado.</li>
@@ -79,13 +79,13 @@ export default function ApiDocs() {
 
         <Section title="JavaScript">
           <p>Funciona no Node 18+ e também no navegador, de qualquer origem.</p>
-          <CopyBlock text={JS} />
+          <CopyBlock text={JS} name="exemplo em JavaScript" />
         </Section>
 
         <Section title="GitHub Actions">
           <p>Falha se a nota ficar abaixo de 75 ou se a análise for inconclusiva. Troque a URL pela sua.</p>
-          <CopyBlock text={ACTIONS} />
-          <p>As máquinas do GitHub dividem endereços IP, então o limite pode ser atingido por outra pessoa. Para rodar a cada deploy, prefira a <Link href="/mcp" className="text-accent hover:underline">CLI</Link>.</p>
+          <CopyBlock text={ACTIONS} name="exemplo do GitHub Actions" />
+          <p>As máquinas do GitHub dividem endereços IP, então o limite pode ser atingido por outra pessoa. Para rodar a cada deploy, prefira a <Link href="/mcp" className="text-accent underline hover:no-underline">CLI</Link>.</p>
         </Section>
 
         <Section title="Limites">
@@ -120,8 +120,8 @@ export default function ApiDocs() {
             <li>O serviço é gratuito e sem garantia de disponibilidade. Campos novos podem aparecer na v1; mudança que quebre quem já usa vira v2.</li>
           </ul>
           <p>
-            Contrato completo: <a href="/openapi.json" className="text-accent hover:underline">openapi.json</a>. Como tratamos dados:{' '}
-            <Link href="/privacidade" className="text-accent hover:underline">Política de Privacidade</Link>.
+            Contrato completo: <a href="/openapi.json" className="text-accent underline hover:no-underline">openapi.json</a>. Como tratamos dados:{' '}
+            <Link href="/privacidade" className="text-accent underline hover:no-underline">Política de Privacidade</Link>.
           </p>
         </Section>
       </article>
