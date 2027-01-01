@@ -8,6 +8,7 @@ import { rateLimiter, targetLimiter } from './rate-limit'
 import { getClientIp, rateKey } from './client-ip'
 import { CACHE_TTL_MS } from './config'
 import { readJsonObject } from './read-json'
+import { looksLikeSite, NOT_A_SITE } from './url-hint'
 import { DNS_UNAVAILABLE_MESSAGE, isDnsUnavailable, resolveHost } from './resolver'
 
 /** Códigos de erro da API pública: contrato, não renomear. */
@@ -58,6 +59,8 @@ async function scanFlow(req: NextRequest, onProgress?: (event: ScanProgress) => 
     const retryAfterS = Math.ceil(quota.retryAfterMs / 1000)
     return { ok: false, status: 429, code: 'rate_limited', message: `Muitas análises deste IP. Tente novamente em ~${retryAfterS}s.`, retryAfterS, quota }
   }
+
+  if (!looksLikeSite(input)) return { ok: false, status: 400, code: 'url_refused', message: NOT_A_SITE, quota }
 
   // SSRF guard (mensagem clara aqui; o scanner ainda revalida o IP no connect)
   let validated: URL

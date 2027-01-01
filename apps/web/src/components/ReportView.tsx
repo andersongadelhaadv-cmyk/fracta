@@ -8,8 +8,11 @@ import { MonitorOptIn } from './MonitorOptIn'
 import { BadgeEmbed } from './BadgeEmbed'
 import { EditorCta } from './EditorCta'
 import { CopyButton } from './CopyButton'
+import { ShareReport } from './ShareReport'
 import { SummaryPanel } from './SummaryPanel'
 import { summarize, type ReportSummary } from '@/lib/report-summary'
+import { shareMessage } from '@/lib/share-message'
+import { SITE_URL } from '@/lib/config'
 import { toApiReport } from '@/lib/api-v1'
 import { REMOVAL_DAYS, removalMailto } from '@/lib/contact'
 import { sevColor, sortBySeverity, severityCounts } from '@/lib/grade-ui'
@@ -46,39 +49,48 @@ export function ReportView({ result, shareId, summary = summarize(result) }: { r
 
   return (
     <article className="mx-auto w-full max-w-content">
-      <header className="flex flex-col gap-6 rounded-md border border-border bg-surface p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
-        <div className="min-w-0">
-          <p className="font-mono text-xs uppercase tracking-wide text-faint">relatório de segurança e LGPD</p>
-          <h1 className="mt-2 break-words font-mono text-xl text-text sm:text-2xl">{host(result.url)}</h1>
-          <p className="mt-1 text-sm text-muted">Analisado em {date} (horário de Brasília)</p>
-          {result.finalUrl && <p className="mt-1 break-words text-sm text-muted">O site redirecionou: a nota é de <span className="font-mono text-text">{result.finalUrl}</span></p>}
-          <div className="mt-4 flex flex-wrap gap-2">
-            {counts.length === 0 && result.verdict === 'ok' && (
-              <span className="rounded px-2 py-1 font-mono text-[13px]" style={chipStyle('var(--grade-a)')}>
-                nenhum achado no que foi verificado
-              </span>
-            )}
-            {counts.map(({ sev, n }) => (
-              <span key={sev} className="rounded px-2 py-1 font-mono text-[13px]" style={chipStyle(sevColor(sev))}>
-                {countLabel(sev, n)}
-              </span>
-            ))}
+      <header className="rounded-md border border-border bg-surface p-5 sm:p-7">
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="font-mono text-xs uppercase tracking-wide text-faint">relatório de segurança e LGPD</p>
+            <h1 className="mt-2 break-words font-mono text-xl text-text sm:text-2xl">{host(result.url)}</h1>
+            <p className="mt-1 text-sm text-muted">Analisado em {date} (horário de Brasília)</p>
+            {result.finalUrl && <p className="mt-1 break-words text-sm text-muted">O site redirecionou: a nota é de <span className="font-mono text-text">{result.finalUrl}</span></p>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {counts.length === 0 && result.verdict === 'ok' && (
+                <span className="rounded px-2 py-1 font-mono text-[13px]" style={chipStyle('var(--grade-a)')}>
+                  nenhum achado no que foi verificado
+                </span>
+              )}
+              {counts.map(({ sev, n }) => (
+                <span key={sev} className="rounded px-2 py-1 font-mono text-[13px]" style={chipStyle(sevColor(sev))}>
+                  {countLabel(sev, n)}
+                </span>
+              ))}
+            </div>
           </div>
-          {shareId && (
-            <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
-              <a href={`/api/v1/reports/${shareId}`} className="py-1 text-accent hover:underline">Ver em JSON</a>
-              <CopyButton
-                text={JSON.stringify(toApiReport(result, shareId), null, 2)}
-                label="copiar JSON"
-                failHint="abra “Ver em JSON”"
-              />
-              <Link href="/docs/api" className="py-1 text-accent hover:underline">Usar a API</Link>
-            </p>
-          )}
+          <div className="shrink-0 self-center">
+            <GradeRing grade={result.grade} score={result.score} />
+          </div>
         </div>
-        <div className="shrink-0 self-center">
-          <GradeRing grade={result.grade} score={result.score} />
-        </div>
+        {shareId && (
+          <ShareReport
+            url={`${SITE_URL}/r/${shareId}`}
+            title={`Relatório de segurança de ${host(result.url)}`}
+            message={shareMessage(host(result.url), result, summary, `${SITE_URL}/r/${shareId}`)}
+          />
+        )}
+        {shareId && (
+          <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+            <a href={`/api/v1/reports/${shareId}`} className="py-1 text-accent hover:underline">Ver em JSON</a>
+            <CopyButton
+              text={JSON.stringify(toApiReport(result, shareId), null, 2)}
+              label="copiar JSON"
+              failHint="abra “Ver em JSON”"
+            />
+            <Link href="/docs/api" className="py-1 text-accent hover:underline">Usar a API</Link>
+          </p>
+        )}
       </header>
 
       <SummaryPanel summary={summary} now={result} />

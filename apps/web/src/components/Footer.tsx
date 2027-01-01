@@ -35,7 +35,7 @@ const COLUMNS = [
 /** Sai do site: repositório, PreviusIA e o redirect /go do ZAP-API. */
 const isExternal = (href: string) => /^https?:|^\/go\//.test(href)
 /** Área de toque de 24px ou mais (WCAG 2.5.8). */
-const LINK = 'inline-block py-1.5 hover:text-text'
+const LINK = 'inline-block py-1.5 [@media(pointer:coarse)]:py-2.5 hover:text-text'
 
 function FooterLink({ href, label }: { href: string; label: string }) {
   return isExternal(href)
@@ -68,7 +68,7 @@ export function Footer() {
           <p className="text-faint">© 2026 PreviusIA · feito no Brasil</p>
           <div className="flex flex-wrap items-center gap-x-6 text-muted">
             <Link href="/privacidade" className={LINK}>Política de Privacidade</Link>
-            <CookiePreferencesLink className={LINK} />
+            <CookiePreferencesLink className={`${LINK} [@media(pointer:coarse)]:min-h-11`} />
           </div>
         </div>
       </div>

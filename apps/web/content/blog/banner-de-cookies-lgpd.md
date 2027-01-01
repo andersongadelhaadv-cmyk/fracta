@@ -4,7 +4,7 @@ seoTitle: "Banner de cookies que cumpre a LGPD: como corrigir"
 description: "Por que a maioria dos banner de cookies não cumpre a LGPD: consentimento livre, bloqueio prévio, revogação e um checklist prático para corrigir."
 slug: "banner-de-cookies-lgpd"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2027-01-01"
 author: "Anderson Gadelha"
 tags: ["lgpd", "cookies", "consentimento"]
 keyword: "banner de cookies lgpd"
@@ -122,10 +122,10 @@ Sem fórmulas mágicas, mas com a sequência certa:
 
 ## Comece descobrindo o que o seu site realmente carrega
 
-O passo 1 costuma ser o ponto cego, e é onde o **Fracta** entra. O Fracta é um scanner web passivo e gratuito: ele abre o seu site, observa o que carrega e **lista os rastreadores de terceiros e os cookies não-essenciais** que entram em cena — sem cadastro, com nota A–F na hora.
+O passo 1 costuma ser o ponto cego, e é onde o **Fracta** entra. O Fracta é um scanner web passivo e gratuito: ele lê a página que o seu servidor entrega e **aponta os rastreadores conhecidos que estão escritos no HTML e os cookies de rastreamento que o servidor grava já na primeira visita** — sem cadastro, com nota A–F na hora.
 
-Sendo honesto sobre o que a ferramenta faz: o Fracta sinaliza, de forma passiva, *quais* rastreadores e cookies não-essenciais o seu site dispara e *quando* eles aparecem. Isso ajuda a flagrar exatamente o erro nº 1 deste artigo — algo não-essencial subindo antes do consentimento. O que o Fracta **não** faz é julgar se o seu consentimento é juridicamente válido; essa análise é jurídica e depende do contexto. A ferramenta te dá o mapa; a leitura legal é sua (ou do seu advogado).
+Sendo honesto sobre o que a ferramenta faz: a análise do site não executa JavaScript. Por isso, ela não vê o que um gerenciador de tags carrega depois nem *quando* cada rastreador dispara. Para flagrar o erro nº 1 deste artigo, existe o comando `verify`, de terminal: ele [abre a página num navegador real](/mcp) e mostra o que aparece antes do consentimento. O que o Fracta **não** faz é julgar se o seu consentimento é juridicamente válido; essa análise é jurídica e depende do contexto. A ferramenta te dá o mapa; a leitura legal é sua (ou do seu advogado).
 
 Ainda assim, o mapa é metade da batalha. A maioria das empresas se surpreende com a quantidade de coisa que sobe antes de qualquer clique.
 
-**Veja os rastreadores do seu site de graça em [fracta.pro](https://fracta.pro)** — e descubra, em segundos, se o seu banner está protegendo a empresa ou só decorando a tela.
+**Comece de graça em [fracta.pro](https://fracta.pro)**: em segundos você vê os rastreadores que já estão no HTML do seu site.

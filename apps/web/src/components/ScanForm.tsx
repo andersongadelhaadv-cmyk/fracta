@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useTransition, type ComponentProps } from 'react'
 import { useRouter } from 'next/navigation'
-import { hasIgnoredPart } from '@/lib/url-hint'
+import { hasIgnoredPart, looksLikeSite, NOT_A_SITE } from '@/lib/url-hint'
 import { NDJSON, readScanStream, stageSpeech, type ScanReply, type StageMap } from '@/lib/scan-stream'
 import { ScanStages } from './ScanStages'
 import type { ReportView } from './ReportView'
@@ -34,8 +34,8 @@ export function ScanForm({ autoFocus = false, initialUrl = '' }: { autoFocus?: b
     e.preventDefault()
     if (busy) return
     const value = url.trim()
-    if (!value) {
-      setError('Digite o endereço do site. Exemplo: seusite.com.br')
+    if (!value || !looksLikeSite(value)) {
+      setError(value ? NOT_A_SITE : 'Digite o endereço do site. Exemplo: seusite.com.br')
       inputRef.current?.focus()
       return
     }

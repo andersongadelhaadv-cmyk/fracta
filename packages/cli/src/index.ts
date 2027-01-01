@@ -218,7 +218,12 @@ Options:
   try {
     targets = await loadTargets(values.config as string)
   } catch (err) {
-    console.error(`[Fracta] Error reading config: ${values.config}\n${String(err)}`)
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      console.error(`[Fracta] Arquivo de alvos não encontrado: ${values.config}`)
+      console.error('         Crie um com `npx fractascan init` ou aponte outro com --config. Só quer a nota de um site? `npx fractascan url https://seusite.com.br`')
+    } else {
+      console.error(`[Fracta] Error reading config: ${values.config}\n${String(err)}`)
+    }
     process.exit(1)
   }
 

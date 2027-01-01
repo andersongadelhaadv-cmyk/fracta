@@ -4,7 +4,7 @@ seoTitle: "Política de Privacidade para SaaS: o que a LGPD exige"
 description: "O que a política de privacidade LGPD precisa informar de verdade no seu SaaS: finalidade, base legal, direitos do titular e o canal do encarregado."
 slug: "politica-de-privacidade-saas"
 date: "2026-06-30"
-updated: "2026-06-30"
+updated: "2027-01-01"
 author: "Anderson Gadelha"
 tags: ["lgpd", "política de privacidade", "saas"]
 keyword: "política de privacidade lgpd"
@@ -152,6 +152,6 @@ Por fim, lembre que o Art. 9º fala em informação **clara e ostensiva**, e o A
 
 Antes de reescrever qualquer política, vale saber **o ponto de partida real do seu site**: ele sequer tem uma política de privacidade linkada de forma acessível? E quais rastreadores e cookies já estão carregando — que a sua política precisaria declarar?
 
-O **Fracta** faz exatamente esse primeiro diagnóstico, de forma **passiva e gratuita**, sem cadastro. Ele verifica se o seu SaaS tem uma política de privacidade linkada e sinaliza a presença de rastreadores/cookies, devolvendo uma nota A–F na hora. Não substitui a redação jurídica nem o mapeamento do tratamento — mas é o raio-x inicial que mostra onde você está antes de começar a se adequar.
+O **Fracta** faz exatamente esse primeiro diagnóstico, de forma **passiva e gratuita**, sem cadastro. Ele verifica se o seu SaaS tem uma política de privacidade linkada e sinaliza rastreadores conhecidos no HTML e cookies de rastreamento gravados pelo servidor, devolvendo uma nota A–F na hora. Não substitui a redação jurídica nem o mapeamento do tratamento — mas é o raio-x inicial que mostra onde você está antes de começar a se adequar.
 
-**Veja grátis em [fracta.pro](https://fracta.pro) se o seu site tem política de privacidade linkada e quais rastreadores ele carrega** — leva segundos e é o primeiro passo honesto rumo à conformidade.
+**Veja grátis em [fracta.pro](https://fracta.pro) se o seu site tem política de privacidade linkada e quais rastreadores aparecem no HTML dele** — leva segundos e é o primeiro passo honesto rumo à conformidade.

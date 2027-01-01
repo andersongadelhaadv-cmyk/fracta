@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { Wordmark } from '@/components/Wordmark'
 import { REPO_URL } from '@/lib/config'
 
@@ -13,6 +14,8 @@ const NAV_LINKS = [
 ] as const
 
 export function Header() {
+  const pathname = usePathname()
+  const current = (href: string) => (pathname === href ? 'page' as const : undefined)
   const [open, setOpen] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
 
@@ -43,7 +46,7 @@ export function Header() {
         {/* desktop nav */}
         <nav aria-label="Principal" className="hidden items-center gap-6 text-[15px] text-muted md:flex">
           {NAV_LINKS.map((l) => (
-            <Link key={l.href} href={l.href} className="flex h-9 items-center hover:text-text">
+            <Link key={l.href} href={l.href} aria-current={current(l.href)} className="flex h-9 items-center hover:text-text aria-[current=page]:text-text">
               {l.label}
             </Link>
           ))}
@@ -83,7 +86,7 @@ export function Header() {
       {open && (
         <nav id="mobile-nav" aria-label="Principal" className="mt-3 flex flex-col border-t border-border pt-2 text-base md:hidden">
           {NAV_LINKS.map((l) => (
-            <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="py-3 text-muted hover:text-text">
+            <Link key={l.href} href={l.href} aria-current={current(l.href)} onClick={() => setOpen(false)} className="py-3 text-muted hover:text-text aria-[current=page]:text-text">
               {l.label}
             </Link>
           ))}

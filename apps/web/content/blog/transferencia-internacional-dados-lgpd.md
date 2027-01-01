@@ -4,7 +4,7 @@ seoTitle: "Transferência internacional de dados na LGPD"
 description: "Quase todo SaaS brasileiro faz transferência internacional de dados sem saber. Veja o que o Art. 33 exige, o que mudou para a União Europeia em 2026 e como fechar esse gap."
 slug: "transferencia-internacional-dados-lgpd"
 date: "2026-06-30"
-updated: "2026-12-25"
+updated: "2027-01-01"
 author: "Anderson Gadelha"
 tags: ["lgpd", "transferência internacional", "saas"]
 keyword: "transferência internacional de dados lgpd"
@@ -118,7 +118,7 @@ Se você usa três linhas dessa tabela — e quase todo mundo usa —, você faz
 
 ## Onde o Fracta entra
 
-O **Fracta** é um scanner web passivo, gratuito, sem cadastro, que dá uma nota de A a F na hora. Ele não substitui o trabalho de inventário acima, mas faz o **primeiro raio-x**: detecta passivamente os sinais que denunciam o problema — se há política de privacidade linkada e acessível, quais **rastreadores e scripts de terceiros** carregam na sua página (muitos deles estrangeiros), e outros indícios de tratamento que você talvez não tenha mapeado. É o jeito mais rápido de descobrir, em segundos, que aquele "nossos dados ficam no Brasil" não condiz com o que o navegador do seu usuário realmente carrega.
+O **Fracta** é um scanner web passivo, gratuito, sem cadastro, que dá uma nota de A a F na hora. Ele não substitui o trabalho de inventário acima, mas faz o **primeiro raio-x**: detecta passivamente os sinais que denunciam o problema — se há política de privacidade linkada e acessível, quais **rastreadores conhecidos** estão no HTML da sua página (muitos deles estrangeiros), e outros indícios de tratamento que você talvez não tenha mapeado. É o jeito mais rápido de descobrir, em segundos, que aquele "nossos dados ficam no Brasil" pode não condizer com o que está na sua página.
 
 O que ele **não** faz é dizer se você está em conformidade. Um scanner de fora não vê contratos, bases legais nem o que acontece no seu backend.
 

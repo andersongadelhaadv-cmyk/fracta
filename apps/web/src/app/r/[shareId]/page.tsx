@@ -51,7 +51,7 @@ export default async function ResultPage({ params }: { params: Promise<{ shareId
       <main id="conteudo" tabIndex={-1} className="min-h-[60vh]">
       <div className="mx-auto max-w-content px-5 pb-16">
         <p className="mb-3 text-right">
-          <Link href="/" className="inline-block py-1 text-sm text-accent hover:underline">Nova análise →</Link>
+          <Link href="/" className="inline-block py-1 [@media(pointer:coarse)]:py-3 text-sm text-accent hover:underline">Nova análise →</Link>
         </p>
         <ReportView result={result} shareId={shareId} summary={withFixPlan(result)} />
       </div>

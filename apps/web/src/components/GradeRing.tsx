@@ -31,7 +31,8 @@ export function GradeRing({ grade, score, size = 128 }: { grade: ScanGrade | nul
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--grade-na)" strokeWidth={stroke} strokeDasharray="4 6" />
         )}
       </svg>
-      <div className="absolute flex flex-col items-center">
+      <span className="sr-only">{inconclusive ? 'Nota: não avaliado' : `Nota ${grade}, ${score} de 100`}</span>
+      <div aria-hidden className="absolute flex flex-col items-center">
         <span className="font-mono font-semibold leading-none" style={{ color, fontSize: size * 0.42 }}>
           {grade ?? '—'}
         </span>

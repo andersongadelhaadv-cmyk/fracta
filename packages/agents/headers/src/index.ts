@@ -187,6 +187,9 @@ function serverHeaderRec(serverValue: string, stack: StackType[]): string {
   )
 }
 
+/** HSTS não se desfaz na hora: quem já visitou o site guarda a regra pelo prazo enviado. */
+const HSTS_CAUTION = '\nAntes, confirme que o site inteiro abre em HTTPS: depois de ativado, o navegador de quem já visitou recusa HTTP até o prazo acabar.'
+
 const REQUIRED_HEADERS: Array<{
   name: string
   severity: Finding['severity']
@@ -299,7 +302,7 @@ export class HeadersAgent implements SecurityAgent {
           rule.severity,
           `Security header ${value ? 'inválido ou fraco' : 'ausente'}: ${rule.name}`,
           value ? rule.invalid : rule.missing,
-          requiredHeaderRec(rule.name, target.stack ?? []),
+          requiredHeaderRec(rule.name, target.stack ?? []) + (rule.name === 'strict-transport-security' ? HSTS_CAUTION : ''),
           value ? { evidence: `${rule.name}: ${value.slice(0, 200)}` } : {},
         ))
       }
@@ -324,9 +327,9 @@ export class HeadersAgent implements SecurityAgent {
         'csp-missing', 'medium',
         CSP_MISSING_TITLE,
         'Sem CSP, o navegador não tem uma política para bloquear scripts/recursos injetados — é a defesa mais forte contra XSS. Ausência não é um buraco direto, mas é a camada que mais reduz o impacto de um XSS.',
-        "Adicione um CSP. Comece em Report-Only para não quebrar o site:\n`Content-Security-Policy-Report-Only: default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`\nSem violações legítimas, troque o nome do header para `Content-Security-Policy`. Em Next.js, use nonce por request.",
+        "Adicione um CSP. Comece em Report-Only para não quebrar o site:\n`Content-Security-Policy-Report-Only: default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'`\nSem violações legítimas, troque o nome do header para `Content-Security-Policy`. Em Next.js, use nonce por request.",
         { confidence: 'high', proposedFix: {
-          description: "Baseline (endureça conforme o app):  Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none' . Suba primeiro como Content-Security-Policy-Report-Only para observar violações sem quebrar, depois troque para enforcement.",
+          description: "Baseline (endureça conforme o app):  Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' . Suba primeiro como Content-Security-Policy-Report-Only para observar violações sem quebrar, depois troque para enforcement.",
           riskOfApplying: 'PROPOSTA — um CSP estrito pode quebrar scripts/estilos inline legítimos. Por isso: Report-Only primeiro, ajuste, e só então imponha. Em Next.js use nonce (senão a hidratação quebra).',
         } },
       ))
