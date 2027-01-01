@@ -29,6 +29,6 @@ describe('mensagem para quem cuida do site', () => {
 
   it('sem nota nem correções, não inventa nenhuma das duas', () => {
     const text = shareMessage('example.com', { grade: null, score: null }, { label: 'Em resumo', headline: 'Não lida.', plan: null }, 'https://fracta.pro/r/x')
-    expect(text).not.toMatch(/null|O que pedir|pode ir/)
+    expect(text).not.toMatch(/null|O que corrigir|pode ir/)
   })
 })

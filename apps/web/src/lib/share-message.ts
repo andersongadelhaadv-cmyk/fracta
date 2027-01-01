@@ -9,7 +9,7 @@ export function shareMessage(host: string, result: Pick<PassiveScanResult, 'grad
       ? `Analisei o site ${host} no Fracta, e a nota de segurança foi ${result.grade} (${result.score} de 100).`
       : `Analisei o site ${host} no Fracta, e a página não pôde ser lida.`,
     headline,
-    ...(steps.length ? ['', 'O que pedir primeiro:', ...steps] : []),
+    ...(steps.length ? ['', 'O que corrigir primeiro:', ...steps] : []),
     ...(plan?.after ? ['', `Com isso, a nota pode ir para ${plan.after.grade} (${plan.after.score}).`] : []),
     '', `O passo a passo está no relatório: ${reportUrl}`,
   ].join('\n')

@@ -29,14 +29,14 @@ export function ShareReport({ url, title, message }: { url: string; title: strin
   }
 
   return (
-    <div className="mt-5 flex flex-wrap gap-2">
+    <div className="mt-6 flex flex-wrap gap-2">
       <button type="button" onClick={share} className={BTN}>
         {state === 'ok' ? '✓ link copiado' : state === 'fail' ? 'falhou: copie o endereço da página' : 'Compartilhar'}
       </button>
       <span role="status" className="sr-only">
         {state === 'ok' ? 'Link copiado.' : state === 'fail' ? 'Não foi possível copiar: use o endereço da página.' : ''}
       </span>
-      <CopyButton text={message} label="Copiar mensagem para quem cuida do site" failHint="compartilhe o link" className={BTN} />
+      <CopyButton text={message} label="Copiar mensagem para o técnico" failHint="compartilhe o link" className={BTN} />
     </div>
   )
 }
