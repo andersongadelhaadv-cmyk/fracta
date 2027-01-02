@@ -26,8 +26,23 @@ const TRACKERS: Array<{ name: string; re: RegExp }> = [
 /** Nomes de cookies de rastreamento conhecidos (não-essenciais). */
 export const TRACKING_COOKIE = /^(_ga|_gid|_gat|_gcl|_fbp|_fbc|_hj|_clck|_clsk|_tt_|_uet|IDE|MUID|personalization_id)/i
 
-/** Contêiner vazio em que React, Vue, Next e afins montam a página. */
-const SPA_ROOT = /<(div|main|section)\b[^>]{0,300}(?<![\w-])id=["']?(?:root|app|__next|__nuxt)["']?(?=[\s>])[^>]{0,300}>\s{0,1000}<\/\1>/i
+const SPA_ROOT_ID = /(?<![\w-])id=["']?(?:root|app|__next|__nuxt)["']?(?=\s|$)/i
+
+/**
+ * Há um contêiner vazio em que React, Vue, Next e afins montam a página?
+ * Tempo linear (ver html-text.ts): cada tag é lida uma vez e o cursor pula para depois dela.
+ */
+function hasSpaRoot(html: string): boolean {
+  const open = /<(div|main|section)\b/gi
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const gt = html.indexOf('>', open.lastIndex)
+    if (gt === -1) return false
+    if (SPA_ROOT_ID.test(html.slice(open.lastIndex, gt)) &&
+      html.slice(gt + 1, gt + 1_100).trimStart().toLowerCase().startsWith(`</${m[1]!.toLowerCase()}>`)) return true
+    open.lastIndex = gt + 1
+  }
+  return false
+}
 
 /** Atributo `href` de uma âncora (não casa `data-href`). Com teto: ele vai para a evidência do relatório. */
 const HREF_RE = /(?<![\w-])href=["']([^"']{1,2048})["']/i
@@ -133,7 +148,7 @@ export function checkLgpdLite(
     out.push(lgpdFinding(
       saas, runId, 'lgpd-no-privacy-link', 'info',
       'Política de Privacidade não verificada: o HTML tem pouco texto (LGPD-lite, beta)',
-      `${SPA_ROOT.test(h)
+      `${hasSpaRoot(h)
         ? 'O HTML tem pouco texto e um contêiner vazio, típico de página montada por JavaScript.'
         : 'O HTML tem pouco texto; pode ser montado por JavaScript.'} Esta análise não executa JavaScript e não encontrou menção à Política de Privacidade no HTML recebido, então não dá para dizer se o link existe.`,
       'Confira no navegador se a Política de Privacidade está visível e com link na página inicial.',
