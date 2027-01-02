@@ -51,6 +51,9 @@ const broadScript = (list: string[]): boolean => {
 
 const ENTITIES: Record<string, string> = { quot: '"', apos: "'", '#39': "'", '#x27': "'", '#34': '"', '#x22': '"', amp: '&' }
 
+/** Política real tem poucos KB. Sem teto, 2 MB de vírgulas viram um milhão de políticas e ~600 MB de memória. */
+const MAX_META_CSP = 64 * 1024
+
 /**
  * CSP declarada em `<meta http-equiv>` no `<head>`, sem as diretivas que o navegador ignora ali.
  * O HTML é hostil: cada busca avança o cursor ou encerra, então o tempo é linear.
@@ -75,7 +78,7 @@ export function metaCsp(html: string): string {
       .filter(d => d && !/^(?:frame-ancestors|report-uri|sandbox)(?:\s|$)/i.test(d))
     if (policy.length > 0) policies.push(policy.join('; '))
   }
-  return policies.join(', ')
+  return policies.join(', ').slice(0, MAX_META_CSP)
 }
 
 export const CSP_MISSING_TITLE = 'Content-Security-Policy ausente'

@@ -42,6 +42,10 @@ describe('CSP ausente, Report-Only e em <meta>', () => {
     metaCsp(html)
     expect(performance.now() - t).toBeLessThan(2_000)
   })
+  it.each([
+    ['uma política', `<meta http-equiv="content-security-policy" content="${','.repeat(2_000_000)}">`],
+    ['muitas políticas', `<meta http-equiv="content-security-policy" content="a,b">`.repeat(35_000)],
+  ])('CSP gigante em <meta> (%s) tem teto', (_n, html) => expect(metaCsp(html)).toHaveLength(64 * 1024))
 })
 
 describe('clickjacking conta uma vez', () => {

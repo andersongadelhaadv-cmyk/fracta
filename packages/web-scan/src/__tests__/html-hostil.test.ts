@@ -26,6 +26,7 @@ describe('contêiner vazio de SPA', () => {
     `<DIV class="a" id='app' data-x> \n </DIV>${js}`,
     `<main id=__next></main>${js}`,
     `<div class="casca"><div id="app"><div id="root"></div></div></div>${js}`,
+    `<div class="${'a '.repeat(300)}" id="root"></div>${js}`,
     `<head><style>${'a{color:red}'.repeat(2_000)}</style></head><div id="root"></div>${js}`,
   ])('reconhece (caso %#)', html => expect(spa(html)).toBe(true))
   it.each([
