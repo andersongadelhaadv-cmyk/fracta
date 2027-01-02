@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
-import { PRIVACY_EMAIL, REMOVAL_DAYS, removalMailto } from '@/lib/contact'
+import { COMPANY_CNPJ, COMPANY_NAME, PRIVACY_EMAIL, REMOVAL_DAYS, removalMailto } from '@/lib/contact'
 import { social } from '@/lib/seo'
 
 const URL_PAGE = 'https://fracta.pro/privacidade'
@@ -31,10 +31,10 @@ export default function Privacidade() {
       <article className="mx-auto max-w-3xl px-5 py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-text">Política de Privacidade</h1>
         <p className="mt-3 text-sm text-faint">
-          Em conformidade com a LGPD (Lei 13.709/2018). Última atualização: dezembro de 2026.
+          Em conformidade com a LGPD (Lei 13.709/2018). Última atualização: janeiro de 2027.
         </p>
         <p className="mt-6 text-[15px] leading-relaxed text-muted">
-          O Fracta é operado pela <span className="text-text">PreviusIA</span>. Aqui explicamos, de forma direta e honesta,
+          O Fracta é operado pela <span className="text-text">PreviusIA</span> ({COMPANY_NAME}, CNPJ <span className="whitespace-nowrap">{COMPANY_CNPJ}</span>), responsável pelos dados tratados aqui. Abaixo explicamos, de forma direta e honesta,
           quais dados tratamos e por quê. Resumo: pouquíssimos — não há login, cookies de análise só com o seu consentimento, não vendemos nada.
         </p>
 

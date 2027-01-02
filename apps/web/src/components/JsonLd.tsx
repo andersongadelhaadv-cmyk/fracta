@@ -1,3 +1,5 @@
+import { COMPANY_CNPJ, COMPANY_NAME } from '@/lib/contact'
+
 const SITE = 'https://fracta.pro'
 
 /** Dados estruturados (schema.org) — ajudam o Google a entender o produto e a ferramenta grátis. */
@@ -9,7 +11,7 @@ const data = [
     url: SITE,
     logo: `${SITE}/brand/og.png`,
     sameAs: ['https://github.com/andersongadelhaadv-cmyk/fracta'],
-    parentOrganization: { '@type': 'Organization', name: 'PreviusIA', url: 'https://previusia.com.br' },
+    parentOrganization: { '@type': 'Organization', name: 'PreviusIA', legalName: COMPANY_NAME, taxID: COMPANY_CNPJ, url: 'https://previusia.com.br' },
   },
   {
     '@context': 'https://schema.org',

@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Wordmark } from './Wordmark'
 import { CookiePreferencesLink } from './CookieConsent'
 import { REPO_URL, ZAP_API_URL, PREVIUSIA_URL } from '@/lib/config'
+import { COMPANY_CNPJ, COMPANY_NAME } from '@/lib/contact'
 
 const COLUMNS = [
   {
@@ -65,7 +66,10 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-border pt-6 text-sm sm:flex-row sm:items-center">
-          <p className="text-faint">© {new Date().getFullYear()} PreviusIA · feito no Brasil</p>
+          <div className="text-faint">
+            <p>© {new Date().getFullYear()} PreviusIA · feito no Brasil</p>
+            <p className="mt-1 text-[13px]">{COMPANY_NAME} · CNPJ <span className="whitespace-nowrap">{COMPANY_CNPJ}</span></p>
+          </div>
           <div className="flex flex-wrap items-center gap-x-6 text-muted">
             <Link href="/privacidade" className={LINK}>Política de Privacidade</Link>
             <CookiePreferencesLink className={`${LINK} [@media(pointer:coarse)]:min-h-11`} />

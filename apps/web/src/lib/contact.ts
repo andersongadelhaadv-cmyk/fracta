@@ -1,3 +1,7 @@
+/** Empresa que opera o Fracta e responde pelos dados (controladora). Mesmos dados públicos dos outros sites da PreviusIA. */
+export const COMPANY_NAME = 'PREVIUSIA SERVICO DIGITAL LTDA'
+export const COMPANY_CNPJ = '42.130.949/0001-56'
+
 /** Canal de privacidade publicado na política. */
 export const PRIVACY_EMAIL = 'contato@previusia.com.br'
 
