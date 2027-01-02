@@ -43,7 +43,7 @@ jobs:
       - name: Abrir a cópia mais recente e comparar
         run: |
           ssh -i ~/.ssh/id_ed25519 -o ServerAliveInterval=15 root@${{ secrets.WEB_VPS_HOST }} python3 - <<'EOF'
-          import glob, gzip, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+          import glob, gzip, os, re, shutil, signal, sqlite3, subprocess, sys, tempfile, time, zlib
 
           COPIAS = '/opt/backups/fracta/fracta-*.db.gz.cms'
           VIVO = '/opt/apps/fracta-web/data/fracta-web.db'
@@ -95,6 +95,9 @@ jobs:
           idade = (inicio - os.path.getmtime(copia)) / 3600
           print(f'COPIA: {os.path.basename(copia)}, {os.path.getsize(copia)} bytes, {idade:.1f} h atrás, {len(copias)} guardadas')
 
+          # Interrompido no meio, ainda passa pelo finally que apaga a cópia aberta.
+          for s in (signal.SIGTERM, signal.SIGHUP):
+              signal.signal(s, lambda *_: sys.exit(1))
           pasta = tempfile.mkdtemp(prefix='ensaio-fracta-')  # só root lê (0700)
           try:
               k, gz, aberto = chave(), pasta + '/c.gz', pasta + '/teste.db'
@@ -104,12 +107,12 @@ jobs:
                   if r.returncode == 0:
                       break
               else:
-                  parar('a cópia não abriu com a chave do servidor')
+                  parar('a cópia não abriu: chave, arquivo ou espaço em disco')
               try:
                   with gzip.open(gz, 'rb') as e, open(aberto, 'wb') as s:
                       shutil.copyfileobj(e, s)
                   ok, n, _, _ = contar(aberto)
-              except (OSError, EOFError, sqlite3.Error) as e:
+              except (OSError, EOFError, zlib.error, sqlite3.Error) as e:
                   parar('o banco dentro da cópia está com defeito: ' + type(e).__name__)
               print(f'RESTAURADA: íntegra {ok}, {os.path.getsize(aberto)} bytes, {n}, em {time.time() - inicio:.1f} s')
           finally:
@@ -126,7 +129,7 @@ jobs:
               parar('a verificação de integridade falhou')
           if idade > 26:
               parar('a cópia mais recente tem mais de 26 horas')
-          if vivo['scan'] and not n['scan']:
-              parar('a cópia está vazia, e o banco em uso não')
+          if n['scan'] < vivo['scan'] * 0.5 or n['subscription'] < vivo['subscription'] * 0.5:
+              parar('a cópia tem menos da metade dos registros do banco em uso')
           print('RESULTADO: a cópia abre e está íntegra')
           EOF
