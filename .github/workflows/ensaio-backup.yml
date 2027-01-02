@@ -1,0 +1,132 @@
+name: Ensaio de restauração do backup (fracta.pro)
+
+# Prova que a cópia de segurança abre e está íntegra. Só roda na mão e só lê: o banco em uso
+# é aberto em modo leitura, e a cópia aberta fica numa pasta temporária apagada no fim.
+# O log é público: saem só nome, data, tamanho, contagens e tempo. Nunca conteúdo nem caminho de chave.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# O mesmo grupo do deploy: não lê o banco no meio de uma troca de versão.
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  ensaio:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Configure SSH
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.WEB_VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.WEB_VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+            exit 0
+          fi
+          echo "::warning::WEB_VPS_KNOWN_HOSTS não configurado: a identidade da VPS NÃO foi conferida."
+          for i in 1 2 3 4 5; do
+            ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts && break
+            sleep $((i * 10))
+          done
+          test -s ~/.ssh/known_hosts || { echo "::error::ssh-keyscan falhou 5x"; exit 1; }
+
+      - name: Abrir a cópia mais recente e comparar
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o ServerAliveInterval=15 root@${{ secrets.WEB_VPS_HOST }} python3 - <<'EOF'
+          import glob, gzip, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+
+          COPIAS = '/opt/backups/fracta/fracta-*.db.gz.cms'
+          VIVO = '/opt/apps/fracta-web/data/fracta-web.db'
+          AGENDA = ['/etc/crontab', *glob.glob('/etc/cron.d/*'), *glob.glob('/var/spool/cron/crontabs/*')]
+          TABELAS = ('scan', 'email', 'subscription', 'metric')
+
+          def parar(msg):
+              print('::error::' + msg)
+              sys.exit(1)
+
+          def ler(p):
+              with open(p, encoding='utf-8', errors='replace') as f:
+                  return f.read()
+
+          def chave():
+              # O caminho vem do próprio script de backup, para o ensaio usar a mesma chave que ele.
+              agenda = '\n'.join(ler(p) for p in AGENDA if os.path.isfile(p))
+              achados = [p for p in re.findall(r'/[^\s"\';]*backup-fracta\.sh', agenda) if os.path.isfile(p)]
+              if not achados:
+                  parar('o script de backup não foi encontrado na agenda do servidor')
+              texto = ler(achados[0])
+              valor = r'("[^"\n]*"|\'[^\'\n]*\'|[^\s#;]+)'
+              variaveis = {n: v.strip('"\'') for n, v in re.findall(r'^\s*(?:export\s+|readonly\s+)?(\w+)=' + valor, texto, re.M)}
+              for bruto in re.findall(r'-inkey\s+' + valor, texto):
+                  p = bruto.strip('"\'')
+                  for _ in range(5):
+                      p = re.sub(r'\$\{?(\w+)\}?', lambda m: variaveis.get(m[1], m[0]), p)
+                  if os.path.isfile(p):
+                      return p
+              parar('a chave que abre a cópia não foi encontrada neste servidor')
+
+          def contar(caminho):
+              # mode=ro: o SQLite recusa qualquer escrita por esta conexão.
+              db = sqlite3.connect('file:' + caminho + '?mode=ro', uri=True, timeout=10)
+              try:
+                  ok = db.execute('PRAGMA integrity_check').fetchone()[0]
+                  n = {t: db.execute('SELECT COUNT(*) FROM ' + t).fetchone()[0] for t in TABELAS}
+                  alertas = db.execute("SELECT COALESCE(SUM(count), 0) FROM metric WHERE name = 'monitor_alert'").fetchone()[0]
+                  desde = db.execute('SELECT MIN(day) FROM metric').fetchone()[0]
+                  return ok == 'ok', n, alertas, desde
+              finally:
+                  db.close()
+
+          inicio = time.time()
+          copias = sorted(glob.glob(COPIAS), key=os.path.getmtime)
+          if not copias:
+              parar('nenhuma cópia encontrada')
+          copia = copias[-1]
+          idade = (inicio - os.path.getmtime(copia)) / 3600
+          print(f'COPIA: {os.path.basename(copia)}, {os.path.getsize(copia)} bytes, {idade:.1f} h atrás, {len(copias)} guardadas')
+
+          pasta = tempfile.mkdtemp(prefix='ensaio-fracta-')  # só root lê (0700)
+          try:
+              k, gz, aberto = chave(), pasta + '/c.gz', pasta + '/teste.db'
+              for formato in ('DER', 'PEM', 'SMIME'):
+                  r = subprocess.run(['openssl', 'cms', '-decrypt', '-binary', '-inform', formato, '-in', copia, '-inkey', k, '-out', gz],
+                                     stdin=subprocess.DEVNULL, capture_output=True)
+                  if r.returncode == 0:
+                      break
+              else:
+                  parar('a cópia não abriu com a chave do servidor')
+              try:
+                  with gzip.open(gz, 'rb') as e, open(aberto, 'wb') as s:
+                      shutil.copyfileobj(e, s)
+                  ok, n, _, _ = contar(aberto)
+              except (OSError, EOFError, sqlite3.Error) as e:
+                  parar('o banco dentro da cópia está com defeito: ' + type(e).__name__)
+              print(f'RESTAURADA: íntegra {ok}, {os.path.getsize(aberto)} bytes, {n}, em {time.time() - inicio:.1f} s')
+          finally:
+              shutil.rmtree(pasta)
+
+          try:
+              ok_vivo, vivo, alertas, desde = contar(VIVO)
+          except sqlite3.Error as e:
+              parar('o banco em uso não pôde ser lido: ' + type(e).__name__)
+          print(f'EM USO: íntegro {ok_vivo}, {vivo}')
+          print(f'ALERTAS: {alertas} desde {desde}')
+
+          if not ok or not ok_vivo:
+              parar('a verificação de integridade falhou')
+          if idade > 26:
+              parar('a cópia mais recente tem mais de 26 horas')
+          if vivo['scan'] and not n['scan']:
+              parar('a cópia está vazia, e o banco em uso não')
+          print('RESULTADO: a cópia abre e está íntegra')
+          EOF
